@@ -377,11 +377,6 @@ export function managedLocalJavaEnvironment(
       'qwen.managed-agent.runtime-broker.external-user-shell': false,
       'qwen.managed-agent.runtime-broker.external-web-terminal': false,
       'qwen.managed-agent.workspace-skills-enabled': true,
-      'qwen.managed-agent.workspace-skills-worker-home-directory': path.join(
-        directory,
-        'worker-home',
-        'skills',
-      ),
       ...(hasExplicitComponentTimingsEnv
         ? {}
         : {
@@ -467,6 +462,11 @@ export function managedLocalJavaEnvironment(
     QWEN_MANAGED_AGENT_NODE_EXECUTABLE: process.execPath,
     QWEN_MANAGED_AGENT_RUNTIME_WORKER_ENTRY: runtime.cliEntry,
     QWEN_HOME: path.join(directory, 'worker-home'),
+    QWEN_MANAGED_AGENT_WORKSPACE_SKILLS_WORKER_HOME_DIRECTORY: path.join(
+      directory,
+      'worker-home',
+      'skills',
+    ),
     ...(assetManifestPaths
       ? {
           QWEN_MANAGED_MCP_CONFIG: assetManifestPaths.mcpManifestPath,

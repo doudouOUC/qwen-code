@@ -154,11 +154,6 @@ describe('Managed local service environment', () => {
       'qwen.managed-agent.runtime-broker.external-user-shell': false,
       'qwen.managed-agent.runtime-broker.external-web-terminal': false,
       'qwen.managed-agent.workspace-skills-enabled': true,
-      'qwen.managed-agent.workspace-skills-worker-home-directory': path.join(
-        '/private/data',
-        'worker-home',
-        'skills',
-      ),
       'qwen.managed-agent.telemetry.session-component-timings-enabled': true,
       'qwen.managed-agent.model-catalog': models,
       'qwen.managed-agent.definition-models': ['a,comma-model'],
@@ -204,6 +199,9 @@ describe('Managed local service environment', () => {
     expect(environment['QWEN_HOME']).toBe(
       path.join('/private/data', 'worker-home'),
     );
+    expect(
+      environment['QWEN_MANAGED_AGENT_WORKSPACE_SKILLS_WORKER_HOME_DIRECTORY'],
+    ).toBe(path.join('/private/data', 'worker-home', 'skills'));
     expect(environment['QWEN_MANAGED_AGENT_RUNTIME_WORKER_ENTRY']).toBe(
       '/package/cli.js',
     );
