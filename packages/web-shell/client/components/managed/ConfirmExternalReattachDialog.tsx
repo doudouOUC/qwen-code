@@ -308,7 +308,11 @@ export function ConfirmExternalReattachDialog({
       'managed.recovery.externalReattach.error.unconfirmed' &&
     timeoutRequestChanged
       ? 'managed.recovery.externalReattach.error.unconfirmedChanged'
-      : submitError?.messageKey;
+      : closing &&
+          submitError?.messageKey ===
+            'managed.recovery.externalReattach.error.workerRunning'
+        ? 'managed.recovery.externalReattach.error.workerRunningClosing'
+        : submitError?.messageKey;
 
   const confirmDisabled =
     submitting || !interactive || Boolean(validationError) || nonRetryableError;

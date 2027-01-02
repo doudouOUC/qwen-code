@@ -54,15 +54,17 @@ The confirmation means: "The old Worker and everything it started have ended." T
 | The caller is not the owner                                | `403` or `404`, as today                                 |
 | A tool call has no result yet                              | `409 external_owner_recovery_active_execution`, as today |
 | Another operation is working on the binding at this moment | `503 runtime_broker_busy`, retryable, as today           |
-| The gateway says that the original Worker still runs       | New: `409 external_owner_recovery_worker_running`        |
+| The gateway says that every Worker in question still runs  | New: `409 external_owner_recovery_worker_running`        |
 
-The last check is new and applies to every confirmation. Today the server does not ask, so an owner could release a directory that a live Worker still uses. A live Worker does not need the confirmation, because a normal close works (first row of the table). Only the answer "running" blocks the confirmation. No answer within 10 seconds, "gone", "starting" or "unknown" does not: a computer that is switched off cannot answer.
+The last check is new and applies to every confirmation. Today the server does not ask, so an owner could release a directory that a live Worker still uses. A live Worker does not need the confirmation, because a normal close works (first row of the table). Only the answer "running" counts. No answer within 10 seconds, "gone", "starting" or "unknown" does not: a computer that is switched off cannot answer.
+
+The check is made for each binding of the directory. A binding whose Worker runs is left out of the confirmation and does not change; the others are released. The confirmation is refused only if nothing is left to release. This matters when a new Session already waits for the directory: its Runtime lives on the restarted Worker, and it must not keep the owner of the stuck Session from confirming. If a Worker runs because its stop is still in progress, and nothing else is left, the answer is `runtime_broker_busy`.
 
 ### 2. Where the confirmation is possible
 
 - The Session may be `ACTIVE`, `CLOSING` or `DELETING`.
 - The binding may also be `DRAINING`, if the server can take the operation lease of the binding. This lease is what protects a running stop. If a stop is in progress, the answer is `runtime_broker_busy`.
-- The recovery query offers the action to a closing Session only if its own binding is `LOST` or `RECOVERY_BLOCKED`, or is `DRAINING` and nobody is working on it. So the action does not appear during a normal close.
+- The recovery query offers the action to a closing Session only if its own binding is `LOST`, `RECOVERY_BLOCKED` or `DRAINING` and no operation is working on it. So the action does not appear during a normal close.
 - An active Session on the same directory gets the action in the same cases and, as today, for a `READY` binding.
 
 The release itself does not change. The server records who confirmed, marks the binding as `LOST` with both facts ("the Runtime is lost", "its writers have stopped"), releases the directory, and marks the binding as `RELEASED`. No command runs again.
@@ -97,22 +99,23 @@ There is no change to the database schema. The public contract gets one new erro
 ## Risks
 
 - A wrong confirmation can let two Workers write to the same directory. The risk exists today. The new check makes it smaller, but it cannot see a command that outlived a crashed Worker. The dialog has to say this.
-- The confirmation covers all idle bindings on the same directory, as today. The dialog already says this.
+- The confirmation covers all idle bindings on the same directory whose Worker does not answer that it runs. The dialog already says that it covers other Sessions.
 
 ## Validation
 
-- H2: `CLOSING` and `DELETING` Sessions with a binding that is `LOST`, `DRAINING` or `RECOVERY_BLOCKED`, the same for another active Session, and each refusal in the table of section 1. MySQL 8.4: a stop in progress is refused, and the same binding is recovered after the stop lost its Worker.
+- H2: `CLOSING` and `DELETING` Sessions with a binding that is `LOST`, `DRAINING` or `RECOVERY_BLOCKED`, the same for another active Session, and each refusal in the table of section 1. A live binding of another Session stays as it is, whether or not it holds the directory. MySQL 8.4: a stop in progress is refused, and the same binding is recovered after the stop lost its Worker.
 - Web Shell: the banner in a closing Session, and the second close only if the first one has failed.
 - The restarts from the table above again, with the changed server, a real Harness, gateway and Worker, a fake model, and H2:
 
-| What happened                                                                    | Result after the change                                                                                                             |
-| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Confirmation while the Worker runs                                               | `409 external_owner_recovery_worker_running`; the next message in the Session ran a command                                         |
-| Worker restarted, message sent, closed                                           | Offered at once; closed 2 seconds after the confirmation                                                                            |
-| Worker restarted, closed, and a new Session tried to run before the confirmation | Offered within 1 second with `workspace_close_identity_unverified`; the new Session failed; closed 7 seconds after the confirmation |
-| Worker restarted, closed, and the close used up its attempts                     | Still offered; the second close took 1 second after the confirmation                                                                |
-| Server restarted, then closed                                                    | Closed without a confirmation                                                                                                       |
-| Server and Worker restarted (`SIGKILL`), closed                                  | Offered within 1 to 5 seconds (two runs); closed 1 second after the confirmation                                                    |
+| What happened                                                                               | Result after the change                                                                                                                              |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Confirmation while the Worker runs                                                          | `409 external_owner_recovery_worker_running`; the next message in the Session ran a command                                                          |
+| Worker restarted, message sent, closed                                                      | Offered at once; closed 2 seconds after the confirmation                                                                                             |
+| Worker restarted, closed, and a new Session tried to run before the confirmation            | Offered within 1 second with `workspace_close_identity_unverified`; the new Session failed; closed 7 seconds after the confirmation                  |
+| Worker restarted, and a new Session waits for the directory at the time of the confirmation | Accepted in the stuck and in the waiting Session; the stuck Session closed 2 seconds after the confirmation, and the waiting Session ran its command |
+| Worker restarted, closed, and the close used up its attempts                                | Still offered; the second close took 1 second after the confirmation                                                                                 |
+| Server restarted, then closed                                                               | Closed without a confirmation                                                                                                                        |
+| Server and Worker restarted (`SIGKILL`), closed                                             | Offered within 1 to 5 seconds (two runs); closed 1 second after the confirmation                                                                     |
 
 After each confirmation, a new Session on the same directory ran a command.
 

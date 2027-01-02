@@ -1007,6 +1007,27 @@ class ExternalWorkspaceCompanionIntegrationTest {
     }
 
     @Test
+    void aStalledWorkspaceScopedBindingIsOfferedToAnyClosingSession() {
+        String tenant = UUID.randomUUID().toString();
+        String wsId = "ws-stalled-" + UUID.randomUUID().toString().substring(0, 8);
+        String mountRoot = "/shared/" + wsId;
+        registrations.registerExternalStorage(tenant, "idem-stalled-" + wsId,
+                new ExternalStorageRegistration(
+                        new ExternalStorageIdentity("worker-gateway", "pk-" + wsId, 1L),
+                        new StorageAlias(wsId, mountRoot, mountRoot, "workspace", "alice", Boolean.TRUE)));
+        RuntimeBindingRecord ready = insertReadySharedExternalBinding(tenant, wsId, mountRoot,
+                ManagedExtensionExecutionProfile.DEVELOPER_CAPABILITY_DIGEST);
+        assertThat(ownerLossDeclarer.hasStalledExternalBinding(tenant, "closing", wsId, wsId)).isFalse();
+
+        RuntimeBindingRecord claim = bindingRepository.claimOperation(
+                ready.getBindingId(), "test-owner", Duration.ofSeconds(30));
+        bindingRepository.compareAndSet(claim, claim.withState(
+                RuntimeBindingRecord.State.LOST, claim.getLease(), Instant.now()));
+        bindingRepository.releaseOperation(ready.getBindingId(), "test-owner", claim.getOperationGeneration());
+        assertThat(ownerLossDeclarer.hasStalledExternalBinding(tenant, "closing", wsId, wsId)).isTrue();
+    }
+
+    @Test
     void ownerRecoveryScanFailsRetryablyWhenActiveEnumerationExceedsItsPageCap() {
         RuntimeBindingRepository stub = mock(RuntimeBindingRepository.class);
         List<RuntimeBindingRecord> fullPage = new ArrayList<>();

@@ -405,8 +405,9 @@ class ExternalOwnerCrossSessionRecoveryTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"CLOSING, DRAINING, true", "CLOSING, LOST, true", "DELETING, DRAINING, true",
-            "CLOSING, RECOVERY_BLOCKED, true", "CLOSING, DRAINING, false"})
+    @CsvSource({"CLOSING, DRAINING, true", "CLOSING, LOST, true", "CLOSING, RECOVERY_BLOCKED, true",
+            "DELETING, DRAINING, true", "DELETING, LOST, true", "DELETING, RECOVERY_BLOCKED, true",
+            "CLOSING, DRAINING, false", "CLOSING, LOST, false", "CLOSING, RECOVERY_BLOCKED, false"})
     void ownerConfirmationLetsAStalledCloseFinish(String status, RuntimeBindingRecord.State state,
             boolean fromClosingSession) throws Exception {
         String tenant = "tenant-stall-" + UUID.randomUUID().toString().substring(0, 8);
@@ -443,8 +444,9 @@ class ExternalOwnerCrossSessionRecoveryTest {
                 .isEqualTo(RuntimeBindingRecord.State.PROVISIONING);
     }
 
-    @Test
-    void liveDrainAndClosedSessionRefuseOwnerConfirmation() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value = RuntimeBindingRecord.State.class, names = {"DRAINING", "LOST", "RECOVERY_BLOCKED"})
+    void liveDrainAndClosedSessionRefuseOwnerConfirmation(RuntimeBindingRecord.State state) throws Exception {
         String tenant = "tenant-live-" + UUID.randomUUID().toString().substring(0, 8);
         String wsId = "pw-live-" + UUID.randomUUID().toString().substring(0, 8);
         String owner = "alice";
@@ -452,7 +454,7 @@ class ExternalOwnerCrossSessionRecoveryTest {
         String closing = insertExternalSession(tenant, wsId, owner);
         var binding = insertReadyExternalBinding(tenant, closing, wsId);
         holdStorage(tenant, wsId, binding);
-        stallClose(tenant, closing, "CLOSING", binding, RuntimeBindingRecord.State.DRAINING);
+        stallClose(tenant, closing, "CLOSING", binding, state);
 
         var drain = bindingRepository.claimOperation(
                 binding.getBindingId(), "draining-broker", Duration.ofSeconds(30));
@@ -469,7 +471,7 @@ class ExternalOwnerCrossSessionRecoveryTest {
                 .andExpect(jsonPath("$.error.code").value("session_not_active"));
 
         var after = bindingRepository.findById(binding.getBindingId());
-        assertThat(after.getState()).isEqualTo(RuntimeBindingRecord.State.DRAINING);
+        assertThat(after.getState()).isEqualTo(state);
         assertThat(after.getLossEvidence()).isNull();
         assertThat(after.getStopEvidence()).isNull();
         assertThat(storageHolder(tenant, wsId)).isEqualTo(binding.getBindingId());
@@ -529,7 +531,7 @@ class ExternalOwnerCrossSessionRecoveryTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = RuntimeBindingRecord.State.class, names = {"READY", "LOST", "DRAINING"})
+    @EnumSource(value = RuntimeBindingRecord.State.class, names = {"READY", "LOST", "DRAINING", "RECOVERY_BLOCKED"})
     void aWorkerThatStillRunsIsNeverDeclaredLost(RuntimeBindingRecord.State state) {
         String tenant = "tenant-alive-" + UUID.randomUUID().toString().substring(0, 8);
         String wsId = "pw-alive-" + UUID.randomUUID().toString().substring(0, 8);
@@ -540,9 +542,7 @@ class ExternalOwnerCrossSessionRecoveryTest {
         stallClose(tenant, session, "ACTIVE", binding, state);
         var provisioner = mock(RuntimeProvisioner.class);
         when(provisioner.isRunning(any())).thenReturn(CompletableFuture.completedFuture(true));
-        var subject = new RuntimeOwnerLossDeclaration(bindingRepository, sessionRepository, executionRepository,
-                provisioner, ownerRecoveryRepository::releaseExternalHolders, "broker-alive",
-                Duration.ofSeconds(30), Clock.systemUTC());
+        var subject = declarationAsking(provisioner);
 
         assertThatThrownBy(() -> subject.declareOwnerConfirmedLoss(tenant, session, wsId, wsId, "op-alive"))
                 .isInstanceOfSatisfying(RuntimeBrokerException.class, refused -> {
@@ -555,12 +555,57 @@ class ExternalOwnerCrossSessionRecoveryTest {
         assertThat(kept.getOperationOwner()).isNull();
         assertThat(kept.getLossEvidence()).isNull();
 
+        var stop = bindingRepository.claimOperation(binding.getBindingId(), "stopping-broker", Duration.ofSeconds(30));
+        assertThatThrownBy(() -> subject.declareOwnerConfirmedLoss(tenant, session, wsId, wsId, "op-stopping"))
+                .isInstanceOfSatisfying(RuntimeBrokerException.class, refused -> {
+                    assertThat(refused.getCode()).isEqualTo("runtime_broker_busy");
+                    assertThat(refused.isRetryable()).isTrue();
+                });
+        bindingRepository.releaseOperation(binding.getBindingId(), "stopping-broker", stop.getOperationGeneration());
+
         // A computer that cannot answer must not keep its owner out.
         when(provisioner.isRunning(any())).thenReturn(CompletableFuture.failedFuture(
                 new RuntimeBrokerException(503, "runtime_external_unavailable", "No answer.", true)));
         assertThat(subject.declareOwnerConfirmedLoss(tenant, session, wsId, wsId, "op-silent")).hasSize(1);
         assertThat(bindingRepository.findById(binding.getBindingId()).getState())
                 .isEqualTo(RuntimeBindingRecord.State.RELEASED);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, false", "false, true", "true, false"})
+    void aConfirmationLeavesALivePeerAlone(boolean peerHoldsStorage, boolean peerWorksOnItsRuntime) {
+        String tenant = "tenant-wait-" + UUID.randomUUID().toString().substring(0, 8);
+        String wsId = "pw-wait-" + UUID.randomUUID().toString().substring(0, 8);
+        registerPrivateWorkspace(tenant, wsId, "alice");
+        String closing = insertExternalSession(tenant, wsId, "alice");
+        var gone = insertReadyExternalBinding(tenant, closing, wsId);
+        var alive = insertReadyExternalBinding(tenant, insertExternalSession(tenant, wsId, "alice"), wsId);
+        holdStorage(tenant, wsId, peerHoldsStorage ? alive : gone);
+        stallClose(tenant, closing, "CLOSING", gone, RuntimeBindingRecord.State.DRAINING);
+        if (peerWorksOnItsRuntime) {
+            bindingRepository.claimOperation(alive.getBindingId(), "peer-broker", Duration.ofSeconds(30));
+        }
+        var before = bindingRepository.findById(alive.getBindingId());
+        var provisioner = mock(RuntimeProvisioner.class);
+        when(provisioner.isRunning(any())).thenAnswer(call -> CompletableFuture.completedFuture(
+                alive.getBindingId().equals(call.<RuntimeBindingRecord>getArgument(0).getBindingId())));
+
+        assertThat(declarationAsking(provisioner).declareOwnerConfirmedLoss(tenant, closing, wsId, wsId, "op-wait"))
+                .extracting(ExternalOwnerLossDeclarer.ClearedBinding::bindingId).containsExactly(gone.getBindingId());
+
+        assertThat(bindingRepository.findById(gone.getBindingId()).getState())
+                .isEqualTo(RuntimeBindingRecord.State.RELEASED);
+        var after = bindingRepository.findById(alive.getBindingId());
+        assertThat(after.getState()).isEqualTo(RuntimeBindingRecord.State.READY);
+        assertThat(after.sameOperation(before)).isTrue();
+        assertThat(after.getLossEvidence()).isNull();
+        assertThat(storageHolder(tenant, wsId)).isEqualTo(peerHoldsStorage ? alive.getBindingId() : null);
+    }
+
+    private RuntimeOwnerLossDeclaration declarationAsking(RuntimeProvisioner provisioner) {
+        return new RuntimeOwnerLossDeclaration(bindingRepository, sessionRepository, executionRepository,
+                provisioner, ownerRecoveryRepository::releaseExternalHolders, "broker-alive",
+                Duration.ofSeconds(30), Clock.systemUTC());
     }
 
     private void expectOffered(String tenant, String session, String owner, boolean offered) throws Exception {

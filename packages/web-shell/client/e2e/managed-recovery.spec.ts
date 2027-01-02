@@ -1023,10 +1023,9 @@ test('confirms a device restart while the session is closing and repeats the fai
   await expect(
     page.getByRole('button', { name: 'Retry operation' }),
   ).toHaveCount(0);
-  expect(scenario.writes.map(({ path }) => path.split('/').pop())).toEqual([
-    'confirm-reattach',
-    'close',
-  ]);
+  await expect
+    .poll(() => scenario.writes.map(({ path }) => path.split('/').pop()))
+    .toEqual(['confirm-reattach', 'close']);
   expect(scenario.errors).toEqual([]);
 });
 
