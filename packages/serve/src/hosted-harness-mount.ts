@@ -117,7 +117,9 @@ export function mountHostedHarnessSubsystem(
     },
   );
   const stopHostedSessionImport = sessionImports.close;
-  registerHostedSideQueryRoutes(routeTarget, hostedHarness, ordinary);
+  registerHostedSideQueryRoutes(routeTarget, hostedHarness, ordinary, {
+    cwd: primaryBoundWorkspace,
+  });
 
   if (workUrl !== undefined && instanceId !== undefined) {
     ({ stopHostedWorkPoll, drainHostedHarness } = attachHostedHarnessWorkPull({

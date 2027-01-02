@@ -10,7 +10,9 @@ import com.alibaba.qwen.code.managedagent.contracts.telemetry.ManagedTracer;
 import com.alibaba.qwen.code.managedagent.exception.ManagedAgentException;
 import com.alibaba.qwen.code.managedagent.harness.contracts.HarnessRules;
 import com.alibaba.qwen.code.managedagent.repository.ManagedWorkspaceRegistry;
+import com.alibaba.qwen.code.runtimebroker.WorkspaceExecutionProfile;
 import com.alibaba.qwen.code.runtimebroker.managedschema.ManagedSchema;
+import com.alibaba.qwen.code.runtimebroker.managedworkspace.WorkspaceAccess;
 import com.alibaba.qwen.code.runtimebroker.schema.ManagedIdentityRefs;
 import com.alibaba.qwen.code.runtimebroker.schema.ManagedSchemaKeys;
 import com.alibaba.qwen.managedprobes.PublicationProbeWiring;
@@ -65,6 +67,8 @@ class ManagedSideQueryStoreTest {
     }
 
     private final ManagedTracer tracer = new SpanRecorder().tracer;
+    protected ManagedSessionModelConfigs modelConfigs;
+    protected ManagedWorkspaceRegistry workspaceRegistry;
 
     private void initialize() {
         jdbc.update("INSERT INTO ma_session (tenant_id,session_id,agent_id,gmt_create,gmt_modified)"
@@ -74,12 +78,12 @@ class ManagedSideQueryStoreTest {
                         + "journal_revision,committed_sequence,activation_epoch,gmt_create,gmt_modified,harness_session_id,head_kind)"
                         + " VALUES (?,'ws',?,'ACTIVE',0,0,0,0,1,1,?,'MANAGED_SESSION')",
                 tenant, session, session);
-        var registry = mock(ManagedWorkspaceRegistry.class);
-        when(registry.isSessionOwner(tenant, actor, session)).thenReturn(true);
-        var models = mock(ManagedSessionModelConfigs.class);
-        when(models.digest(tenant, session)).thenReturn("sha256:" + "a".repeat(64));
-        queries = new ManagedSideQueryStore(jdbc, new ObjectMapper(), mock(HarnessRules.class), registry, models,
-                manager, tracer);
+        workspaceRegistry = mock(ManagedWorkspaceRegistry.class);
+        when(workspaceRegistry.isSessionOwner(tenant, actor, session)).thenReturn(true);
+        modelConfigs = mock(ManagedSessionModelConfigs.class);
+        when(modelConfigs.digest(tenant, session)).thenReturn("sha256:" + "a".repeat(64));
+        queries = new ManagedSideQueryStore(jdbc, new ObjectMapper(), mock(HarnessRules.class), workspaceRegistry,
+                modelConfigs, manager, tracer);
     }
 
     @Test
@@ -378,6 +382,97 @@ class ManagedSideQueryStoreTest {
                 .isInstanceOf(ManagedAgentException.class)
                 .satisfies(error -> assertThat(((ManagedAgentException) error).getCode())
                         .isEqualTo("side_query_resource_unavailable"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void rejectsCatalogSessionByDefaultAndSupportsCatalogModelsWhenEnabled() {
+        when(modelConfigs.digest(tenant, session)).thenReturn(null);
+        // Fail closed by default (multi-tenant Hosted).
+        assertThat(tx(() -> queries.context(tenant, actor, session)).generationAvailable()).isFalse();
+        assertThatThrownBy(() -> tx(() -> queries.admit(tenant, actor, session, btw("key-refused", "q"), true)))
+                .isInstanceOf(ManagedAgentException.class)
+                .satisfies(error -> assertThat(((ManagedAgentException) error).getCode())
+                        .isEqualTo("explicit_model_config_required"));
+
+        // Enable catalog/default-model side-queries (Managed Local).
+        var settings = new ManagedAgentProperties();
+        settings.setSideQueriesCatalogModelsEnabled(true);
+        queries.setSessionResources(settings, mock(ObjectProvider.class));
+        assertThat(tx(() -> queries.context(tenant, actor, session)).generationAvailable()).isTrue();
+
+        // Host default model (no explicit model_id on ma_session).
+        String defaultId = tx(() -> queries.admit(tenant, actor, session, btw("key-default", "q"), true))
+                .query().queryId();
+        Claim defaultClaim = tx(() -> queries.claim(tenant, session, defaultId, "instance", "boot"));
+        FrozenInput defaultFrozen = tx(() -> queries.frozen(tenant, session, defaultId, defaultClaim));
+        assertThat(defaultFrozen.modelResolution()).isEqualTo("catalog");
+        assertThat(defaultFrozen.modelSelection()).isNull();
+        assertThat(defaultFrozen.modelConfigDigest()).matches("^sha256:[0-9a-f]{64}$");
+        tx(() -> queries.cancel(tenant, actor, session, defaultId));
+
+        // Selected catalog model: frozen carries modelSelection, recap reuses same model
+        // and invalidates when switching models, and mid-flight model switch fails frozen closed.
+        when(workspaceRegistry.canRead(tenant, actor, "ws")).thenReturn(true);
+        when(workspaceRegistry.accessOf(tenant, actor, "ws")).thenReturn(WorkspaceAccess.OPERATOR);
+        jdbc.update("INSERT INTO ma_workspace (tenant_id,workspace_id,workspace_generation,storage_id,"
+                        + "display_name,config_ref,policy_ref,state,gmt_create,gmt_modified)"
+                        + " VALUES (?,'ws',1,'storage-1','WS',?,?,'ACTIVE',1,1)",
+                tenant, WorkspaceExecutionProfile.CONFIG_REF.getBytes(StandardCharsets.UTF_8),
+                WorkspaceExecutionProfile.POLICY_REF.getBytes(StandardCharsets.UTF_8));
+        jdbc.update("INSERT INTO ma_workspace_access (tenant_id,workspace_id,actor_id,role)"
+                + " VALUES (?,'ws',?,'OPERATOR')", tenant, actor);
+        jdbc.update("UPDATE ma_session SET workspace_id='ws', workspace_generation=1,"
+                + " workspace_storage_id='storage-1', creator_actor_key=?, cwd_relative='.',"
+                + " context_config_ref=?, context_revision=1, workspace_config_ref=?, workspace_policy_ref=?,"
+                + " model_id='qwen3-coder-plus', model_revision=1"
+                + " WHERE tenant_id=? AND session_id=?",
+                actor, WorkspaceExecutionProfile.CONTEXT_CONFIG_REF,
+                WorkspaceExecutionProfile.CONFIG_REF, WorkspaceExecutionProfile.POLICY_REF, tenant, session);
+
+        var firstRecap = new Create("recap", "manual", null, "recap-1", null, null);
+        var admitted1 = tx(() -> queries.admit(tenant, actor, session, firstRecap, true));
+        assertThat(admitted1.dispatch()).isTrue();
+        Claim recapClaim = tx(() -> queries.claim(tenant, session, admitted1.query().queryId(), "instance", "boot"));
+        FrozenInput catalogFrozen = tx(() -> queries.frozen(tenant, session, admitted1.query().queryId(), recapClaim));
+        assertThat(catalogFrozen.modelResolution()).isEqualTo("catalog");
+        assertThat(catalogFrozen.modelSelection())
+                .containsEntry("modelId", "qwen3-coder-plus")
+                .containsEntry("revision", 1L);
+
+        // Same model + same prefix reuses the in-flight recap.
+        var secondRecap = new Create("recap", "manual", null, "recap-2", null, null);
+        var admitted2 = tx(() -> queries.admit(tenant, actor, session, secondRecap, true));
+        assertThat(admitted2.dispatch()).isFalse();
+        assertThat(admitted2.query().queryId()).isEqualTo(admitted1.query().queryId());
+
+        // Switching the Session's catalog model invalidates recap reuse and causes frozen()
+        // of the prior query to fail closed with model_config_unavailable.
+        jdbc.update("UPDATE ma_session SET model_id='qwen3.5-plus', model_revision=2"
+                + " WHERE tenant_id=? AND session_id=?", tenant, session);
+        assertThatThrownBy(() -> tx(() -> queries.frozen(tenant, session, admitted1.query().queryId(), recapClaim)))
+                .isInstanceOf(ManagedAgentException.class)
+                .satisfies(error -> assertThat(((ManagedAgentException) error).getCode())
+                        .isEqualTo("model_config_unavailable"));
+        tx(() -> queries.cancel(tenant, actor, session, admitted1.query().queryId()));
+        var thirdRecap = new Create("recap", "manual", null, "recap-3", null, null);
+        var admitted3 = tx(() -> queries.admit(tenant, actor, session, thirdRecap, true));
+        assertThat(admitted3.dispatch()).isTrue();
+        assertThat(admitted3.query().queryId()).isNotEqualTo(admitted1.query().queryId());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void explicitModelConfigStaysExplicitEvenWhenCatalogModelsAreEnabled() {
+        var settings = new ManagedAgentProperties();
+        settings.setSideQueriesCatalogModelsEnabled(true);
+        queries.setSessionResources(settings, mock(ObjectProvider.class));
+        String id = tx(() -> queries.admit(tenant, actor, session, btw("key-explicit", "q"), true)).query().queryId();
+        Claim claim = tx(() -> queries.claim(tenant, session, id, "instance", "boot"));
+        FrozenInput frozen = tx(() -> queries.frozen(tenant, session, id, claim));
+        assertThat(frozen.modelResolution()).isEqualTo("explicit");
+        assertThat(frozen.modelSelection()).isNull();
+        assertThat(frozen.modelConfigDigest()).isEqualTo("sha256:" + "a".repeat(64));
     }
 
     private void appendDelta(long revision, long sequence, String kind, Map<String, String> payload,

@@ -21,6 +21,8 @@ management:
 
 qwen:
   managed-agent:
+    side-queries-enabled: true
+    side-queries-catalog-models-enabled: true
     auth:
       mode: 'signed'
     harness:

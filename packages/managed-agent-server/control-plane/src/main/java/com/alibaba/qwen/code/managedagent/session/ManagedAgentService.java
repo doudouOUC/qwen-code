@@ -191,6 +191,7 @@ public class ManagedAgentService implements UserMessagePolicy {
     private boolean externalFilesConfiguration;
 
     private BooleanSupplier sideQueriesEnabled = () -> false;
+    private BooleanSupplier sideQueriesCatalogModelsEnabled = () -> false;
     private BooleanSupplier webTerminalEnabled = () -> false;
     private BooleanSupplier externalWebTerminalEnabled = () -> false;
     private BooleanSupplier externalUserShellEnabled = () -> false;
@@ -210,6 +211,7 @@ public class ManagedAgentService implements UserMessagePolicy {
     void configureSideQueries(ManagedAgentSettings properties) {
         sideQueriesEnabled = () -> properties.isSideQueriesEnabled() && properties.getSessionStore().isEnabled()
                 && harness.supportsSideQueries();
+        sideQueriesCatalogModelsEnabled = properties::isSideQueriesCatalogModelsEnabled;
     }
 
     private BooleanSupplier componentTimingsEnabled = () -> false;
@@ -242,7 +244,7 @@ public class ManagedAgentService implements UserMessagePolicy {
 
     private boolean supportsSideQueries(SessionRecord session) {
         return session.deletedAt() == null && "ACTIVE".equals(session.status())
-                && session.modelConfigDigest() != null
+                && (session.modelConfigDigest() != null || sideQueriesCatalogModelsEnabled.getAsBoolean())
                 && sideQueriesEnabled.getAsBoolean();
     }
 

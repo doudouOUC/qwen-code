@@ -32,9 +32,9 @@ export interface ManagedSideQueryResult {
   usage?: GenerateContentResponseUsageMetadata;
 }
 
-async function collectStream(
+export async function collectManagedSideQueryStream(
   stream: AsyncIterable<GenerateContentResponse>,
-  progress: (text: string) => void,
+  onProgress?: (text: string) => void,
 ): Promise<ManagedSideQueryResult> {
   let text = '';
   let usage: GenerateContentResponseUsageMetadata | undefined;
@@ -45,7 +45,10 @@ async function collectStream(
   for await (const response of stream) {
     const chunk = classifyManagedSideQueryResponse(response);
     text += chunk.text;
-    if (chunk.text) progress(text);
+    if (Buffer.byteLength(text) > 512 * 1024) {
+      throw new ManagedSideQueryError('response_too_large');
+    }
+    if (chunk.text) onProgress?.(text);
     usage = chunk.usage ?? usage;
     tool ||= chunk.outcome === 'tool_request';
     filtered ||= chunk.outcome === 'filtered';
@@ -193,7 +196,7 @@ async function executeManagedSideQuery(
         retryOptions: { attempts: 1 },
       },
     });
-    return collectStream(
+    return collectManagedSideQueryStream(
       await client.models.generateContentStream({
         ...request,
         config: {
@@ -351,7 +354,7 @@ async function executeManagedSideQuery(
         if (response) yield response;
       }
     }
-    return collectStream(convertedStream(), progress);
+    return collectManagedSideQueryStream(convertedStream(), progress);
   }
   if (model.authType !== AuthType.USE_OPENAI)
     throw new ManagedSideQueryError('model_config_unavailable');
@@ -400,5 +403,5 @@ async function executeManagedSideQuery(
       yield response;
     }
   }
-  return collectStream(convertedStream(), progress);
+  return collectManagedSideQueryStream(convertedStream(), progress);
 }

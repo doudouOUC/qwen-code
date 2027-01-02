@@ -69,6 +69,7 @@ qwen:
       cgroup-root: '${QWEN_MANAGED_AGENT_EXTENSION_CGROUP_ROOT:}'
     agent-revision: '${QWEN_MANAGED_AGENT_REVISION:1}'
     side-queries-enabled: '${QWEN_MANAGED_AGENT_SIDE_QUERIES_ENABLED:false}'
+    side-queries-catalog-models-enabled: '${QWEN_MANAGED_AGENT_SIDE_QUERIES_CATALOG_MODELS_ENABLED:false}'
     wake-dispatch:
       enabled: '${QWEN_MANAGED_AGENT_WAKE_DISPATCH_ENABLED:false}'
     wake-recovery:

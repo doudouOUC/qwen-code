@@ -146,6 +146,8 @@ describe('Managed local service environment', () => {
       'server.address': '127.0.0.1',
       'server.port': '5011',
       'qwen.managed-agent.harness.approval-mode': 'default',
+      'qwen.managed-agent.side-queries-enabled': true,
+      'qwen.managed-agent.side-queries-catalog-models-enabled': true,
       'qwen.managed-agent.runtime-broker.session-worktrees-enabled':
         process.platform !== 'win32',
       'qwen.managed-agent.runtime-broker.local-github-auth-enabled': true,

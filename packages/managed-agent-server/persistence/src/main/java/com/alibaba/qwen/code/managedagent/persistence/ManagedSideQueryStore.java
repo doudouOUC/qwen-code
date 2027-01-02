@@ -105,8 +105,8 @@ public class ManagedSideQueryStore implements ManagedSideQueries {
 
     private Context buildContext(String tenant, String actor, String session, SessionRecord visible, Prefix prefix) {
         Query recap = latestRecap(tenant, actor, session);
-        boolean available = "ACTIVE".equals(visible.status()) && models.digest(tenant, session) != null
-                && canExecute(visible, actor);
+        boolean available = "ACTIVE".equals(visible.status()) && canExecute(visible, actor)
+                && SideQueryModels.available(tenant, session, models, catalogModelsEnabled);
         return new Context(ManagedSchemaKeys.key("side-query-actor", tenant, actor), prefix.contentVersion(),
                 prefix.completedUserTurnCount(), prefix.mainInputBoundary(), automaticEligible(prefix, recap),
                 available, available ? null : "side_query_unavailable", recap == null ? null : recap.source().contentVersion(),
@@ -142,11 +142,8 @@ public class ManagedSideQueryStore implements ManagedSideQueries {
             requireActor(replay, actor);
             return new Admission(replay.query(), true, false);
         }
-        authorize(tenant, actor, session, true, false);
-        String modelDigest = models.digest(tenant, session);
-        if (modelDigest == null) {
-            throw error(409, "explicit_model_config_required");
-        }
+        String modelDigest = SideQueryModels.requireDigest(tenant, session,
+                authorize(tenant, actor, session, true, false), models, sessionQueries, jdbc, catalogModelsEnabled, json);
         Prefix source = SideQueryConversation.captureHead(jdbc, tenant, session, packs, LockMode.UPDATE);
         String automaticKey = "automatic:" + source.contentVersion();
         boolean automatic = "automatic".equals(request.trigger());
@@ -270,6 +267,7 @@ public class ManagedSideQueryStore implements ManagedSideQueries {
     private JdbcJournalPacks packs;
     private ToolPublicationObjectStore objects;
     private WriterCredentialPolicy credentials = WriterCredentialPolicy.unbound();
+    private boolean catalogModelsEnabled;
 
     @Autowired(required = false)
     void setSessionResources(ManagedAgentSettings settings, ObjectProvider<ToolPublicationObjectStore> objects) {
@@ -277,6 +275,7 @@ public class ManagedSideQueryStore implements ManagedSideQueries {
         if (settings != null) {
             this.packs = new JdbcJournalPacks(jdbc, this.objects, settings);
             this.credentials = new WriterCredentialPolicy(settings);
+            this.catalogModelsEnabled = settings.isSideQueriesCatalogModelsEnabled();
         }
     }
 
@@ -286,9 +285,9 @@ public class ManagedSideQueryStore implements ManagedSideQueries {
         Row row = checked(tenant, session, id, claim, true, false);
         String workspace = jdbc.queryForObject("SELECT workspace_id FROM ma_session_head WHERE tenant_id=? AND session_id=?"
                 + " AND head_kind='MANAGED_SESSION'", String.class, tenant, session);
-        return new FrozenInput(id, tenant, session, workspace,
-                row.query().kind(), row.query().question(), row.query().source(), decode(row.history(), new TypeReference<List<Pair>>() {}),
-                ManagedSideQueryModels.PROCESSING_VERSION, row.modelDigest(), row.query().deadlineAt(), row.inputId(), row.inputDigest());
+        return SideQueryModels.frozenInput(tenant, session, sessions.requireSession(tenant, session), workspace,
+                row.query(), decode(row.history(), new TypeReference<List<Pair>>() {}), row.modelDigest(),
+                row.inputId(), row.inputDigest(), models, sessionQueries, jdbc, catalogModelsEnabled, json);
     }
 
     @Override

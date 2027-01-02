@@ -35,6 +35,10 @@ import {
 import type { ContentGeneratorConfig } from '@qwen-code/qwen-code-core/core/contentGenerator.js';
 import type { HostedHarnessContract } from './hosted-harness-contract.js';
 import { parseHostedModelConfig } from './hosted-model-config.js';
+import {
+  resolveHostedSideQueryCatalogModel,
+  type ResolvedSideQueryCatalogModel,
+} from './hosted-side-query-catalog-model.js';
 
 interface Claim {
   instanceId: string;
@@ -60,6 +64,8 @@ interface FrozenInput {
   privateHistory: ManagedSideQueryPair[];
   processingVersion: string;
   modelConfigDigest: string;
+  modelResolution?: string | null;
+  modelSelection?: unknown;
   deadlineAt: number;
   source: {
     journalRevision: number;
@@ -382,7 +388,16 @@ export function registerHostedSideQueryRoutes(
   contract: HostedHarnessContract,
   instance: { accepting(): boolean; beginOperation?: () => () => void },
   options: {
+    cwd?: string;
     fetchFn?: typeof fetch;
+    resolveCatalogModel?: (input: {
+      cwd: string;
+      sessionId: string;
+      queryId: string;
+      rawModelSelection: unknown;
+      timeoutMs: number;
+      signal: AbortSignal;
+    }) => Promise<ResolvedSideQueryCatalogModel>;
     generate?: (
       model: ContentGeneratorConfig,
       request: GenerateContentParameters,
@@ -429,6 +444,7 @@ export function registerHostedSideQueryRoutes(
     let heartbeatFailures = 0;
     let heartbeatWork: Promise<void> | undefined;
     let deadlineWork: Promise<unknown> | undefined;
+    let disposeCatalogModel: (() => Promise<void>) | undefined;
     // `interrupted` is reserved for ownership loss: transient heartbeat noise
     // must not discard a healthy or already-completed generation.
     let abortCause: 'deadline' | 'revoked' | 'heartbeat' | undefined;
@@ -506,11 +522,35 @@ export function registerHostedSideQueryRoutes(
         !Array.isArray(input.privateHistory)
       )
         throw new ManagedSideQueryError('invalid_frozen_input');
-      const model = parseHostedModelConfig(
-        await store.request('/model-config'),
-        entry.submission.modelConfigDigest,
-      );
-      model.timeout = Math.max(1, input.deadlineAt - Date.now());
+      const resolution = input.modelResolution ?? 'explicit';
+      if (resolution !== 'explicit' && resolution !== 'catalog') {
+        throw new ManagedSideQueryError('invalid_frozen_input');
+      }
+      const timeoutMs = Math.max(1, input.deadlineAt - Date.now());
+      let model: ContentGeneratorConfig;
+      let catalogGenerate: ResolvedSideQueryCatalogModel['generate'];
+      if (resolution === 'catalog') {
+        const resolved = await (
+          options.resolveCatalogModel ?? resolveHostedSideQueryCatalogModel
+        )({
+          cwd: options.cwd ?? process.cwd(),
+          sessionId: input.sessionId,
+          queryId: input.queryId,
+          rawModelSelection: input.modelSelection,
+          timeoutMs,
+          signal: entry.abort.signal,
+        });
+        model = resolved.model;
+        model.timeout = timeoutMs;
+        catalogGenerate = resolved.generate;
+        disposeCatalogModel = resolved.dispose;
+      } else {
+        model = parseHostedModelConfig(
+          await store.request('/model-config'),
+          entry.submission.modelConfigDigest,
+        );
+        model.timeout = timeoutMs;
+      }
       const events = await store.journal(input);
       const request = await prepareManagedSideQuery(
         { ...input, throughSequence: input.source.completedTurnSequence },
@@ -534,14 +574,19 @@ export function registerHostedSideQueryRoutes(
       entry.abort.signal.throwIfAborted();
       // All resource reads and attachment validation precede the running CAS.
       startedAt = Date.now();
-      const response = await (options.generate ?? generateManagedSideQuery)(
-        model,
-        request,
-        entry.abort.signal,
-        (text) => {
-          partialText = text;
-        },
-      );
+      const onProgress = (text: string) => {
+        partialText = text;
+      };
+      const response = options.generate
+        ? await options.generate(model, request, entry.abort.signal, onProgress)
+        : catalogGenerate
+          ? await catalogGenerate(request, entry.abort.signal, onProgress)
+          : await generateManagedSideQuery(
+              model,
+              request,
+              entry.abort.signal,
+              onProgress,
+            );
       partialText = response.text;
       let answer = response.text;
       let outcome = response.outcome;
@@ -587,6 +632,7 @@ export function registerHostedSideQueryRoutes(
       clearInterval(heartbeat);
       await heartbeatWork;
       await deadlineWork;
+      await disposeCatalogModel?.();
       entry.active = false;
       entry.state = 'settled';
       active -= 1;

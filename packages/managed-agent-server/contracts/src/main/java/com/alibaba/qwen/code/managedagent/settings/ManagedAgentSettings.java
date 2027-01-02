@@ -106,6 +106,7 @@ public interface ManagedAgentSettings {
     public default boolean isSkillDisablingEnabled() { return false; }
     public default boolean isMemoryEnabled() { return false; }
     public default boolean isSideQueriesEnabled() { return false; }
+    public default boolean isSideQueriesCatalogModelsEnabled() { return false; }
     public interface ModelOption {
         public String getModelId();
         public String getLabel();

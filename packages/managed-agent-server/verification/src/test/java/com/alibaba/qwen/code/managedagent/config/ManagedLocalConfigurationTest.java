@@ -69,6 +69,8 @@ class ManagedLocalConfigurationTest {
                     assertThat(managed.getRuntimeBroker().isPhysicalWorkerPoolEnabled()).isTrue();
                     assertThat(managed.getSessionStore().getWorkspaceId()).isEqualTo(workspaceId);
                     assertThat(managed.getHarness().getApprovalMode()).isEqualTo("default");
+                    assertThat(managed.isSideQueriesEnabled()).isTrue();
+                    assertThat(managed.isSideQueriesCatalogModelsEnabled()).isTrue();
                     assertThat(context.getEnvironment().getProperty("spring.h2.console.enabled")).isEqualTo("false");
                     assertThat(context.getEnvironment().getProperty("management.endpoint.health.probes.enabled"))
                             .isEqualTo("true");

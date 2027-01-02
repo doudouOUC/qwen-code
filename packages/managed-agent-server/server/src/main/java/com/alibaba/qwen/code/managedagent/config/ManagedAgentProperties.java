@@ -101,6 +101,7 @@ public class ManagedAgentProperties
     private final ActionParking actionParking = new ActionParking();
     private String agentRevision = "1";
     private boolean sideQueriesEnabled;
+    private boolean sideQueriesCatalogModelsEnabled;
     // The tool profiles a stored AgentDefinition may select (D8c-1).
     // hosted-workspace-files/2 joins only after the #13166 glob rollout.
     private List<String> definitionToolProfiles =

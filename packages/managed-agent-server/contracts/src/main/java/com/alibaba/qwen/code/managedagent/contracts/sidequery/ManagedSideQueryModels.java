@@ -48,7 +48,17 @@ public final class ManagedSideQueryModels {
     public record FrozenInput(String queryId, String tenantId, String sessionId, String workspaceId,
             String kind, String question, Prefix source, List<Pair> privateHistory,
             String processingVersion, String modelConfigDigest, long deadlineAt,
-            String inputResourceId, String inputDigest) {}
+            String inputResourceId, String inputDigest,
+            String modelResolution, Map<String, Object> modelSelection) {
+        public FrozenInput(String queryId, String tenantId, String sessionId, String workspaceId,
+                String kind, String question, Prefix source, List<Pair> privateHistory,
+                String processingVersion, String modelConfigDigest, long deadlineAt,
+                String inputResourceId, String inputDigest) {
+            this(queryId, tenantId, sessionId, workspaceId, kind, question, source, privateHistory,
+                    processingVersion, modelConfigDigest, deadlineAt, inputResourceId, inputDigest,
+                    null, null);
+        }
+    }
     public record InputPublication(String resourceId, String digest, List<String> resourceIds) {}
     public record ResultUpdate(String status, String outcome, String text,
             Map<String, Object> usage, String errorCode) {}

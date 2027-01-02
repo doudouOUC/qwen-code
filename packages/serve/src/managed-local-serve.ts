@@ -369,6 +369,8 @@ export function managedLocalJavaEnvironment(
         typeof worktreeDelegationEnabled === 'boolean'
           ? worktreeDelegationEnabled
           : undefined,
+      'qwen.managed-agent.side-queries-enabled': true,
+      'qwen.managed-agent.side-queries-catalog-models-enabled': true,
       'qwen.managed-agent.runtime-broker.session-worktrees-enabled':
         process.platform !== 'win32',
       'qwen.managed-agent.runtime-broker.local-github-auth-enabled': true,
