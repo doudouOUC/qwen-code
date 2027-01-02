@@ -3393,6 +3393,8 @@ export const ZH: Messages = {
   'sidebar.showAllSessions': '展开显示',
   'sidebar.showMoreSessions': (v) => `再显示 ${v?.['count'] ?? 0} 个`,
   'sidebar.subSessions': (v) => `${v?.['count'] ?? 0} 个子会话`,
+  'sidebar.subSessionProgress': (v) =>
+    `已显示 ${v?.count ?? 0} 个子会话，共 ${v?.total ?? 0} 个`,
   'sidebar.parentSession': '父会话',
   'sidebar.parentSessionNamed': (v) => `父会话：${v?.['name'] ?? ''}`,
   'sidebar.subSessionStatusError': '出错',

@@ -2816,6 +2816,8 @@ export const AR_INTERACTIVE_MESSAGES: Record<string, ArMessageValue> = {
   'sidebar.expand': 'توسيع',
   'sidebar.showAllSessions': 'إظهار الكل',
   'sidebar.showMoreSessions': (v) => `إظهار ${v?.['count'] ?? 0} إضافية`,
+  'sidebar.subSessionProgress': (v) =>
+    `الجلسات الفرعية المعروضة ${v?.count ?? 0} من ${v?.total ?? 0}`,
   'sidebar.subSessions': (v) =>
     arPlural(
       v?.['count'],

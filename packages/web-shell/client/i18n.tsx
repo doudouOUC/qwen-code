@@ -3552,6 +3552,8 @@ Write the explanation as a self-contained single-file HTML (inline CSS, no exter
   'sidebar.showAllSessions': 'Show all',
   'sidebar.showMoreSessions': (v) => `Show ${v?.['count'] ?? 0} more`,
   'sidebar.subSessions': (v) => plural(v?.['count'], 'sub-session'),
+  'sidebar.subSessionProgress': (v) =>
+    `Showing ${v?.count ?? 0} of ${v?.total ?? 0} sub-sessions`,
   'sidebar.parentSession': 'Parent session',
   'sidebar.parentSessionNamed': (v) => `Parent: ${v?.['name'] ?? ''}`,
   'sidebar.subSessionStatusError': 'Error',

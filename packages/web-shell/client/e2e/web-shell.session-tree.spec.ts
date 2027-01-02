@@ -269,7 +269,7 @@ for (const touch of [false, true]) {
         workspaceCwd: WORKSPACE_CWD,
         sessionId: 'docs',
         sessions: [
-          ...family('First', 54, '2026-12-01T11:00:00.000Z'),
+          ...family('First', 103, '2026-12-01T11:00:00.000Z'),
           ...family('Second', 30, '2026-12-01T10:00:00.000Z'),
           makeSession('docs', 'Documentation'),
         ],
@@ -292,13 +292,21 @@ for (const touch of [false, true]) {
       // Leave enough rows below the first family to keep the header pinned.
       const badges = page.locator('[data-web-shell-session-tree-count]');
       const preview = page.locator('[data-web-shell-child-preview]').first();
-      const label = touch ? 'Show 51 more' : 'Show 49 more';
-      const expectAligned = async (expectedLabel: string) => {
-        await expect(preview).toHaveText(expectedLabel);
+      const base = touch ? 3 : 5;
+      const bothPreviews = base * 2 + 20;
+      const label = 'Show 10 more';
+      const progress = preview.locator('..').getByRole('status');
+      const children = page.locator('[data-session-tree-depth="1"]');
+      const reset = preview
+        .locator('..')
+        .getByRole('button', { name: /^Collapse · / });
+      const expectAligned = async () => {
+        await expect(preview).toHaveText(label);
         const offset = await preview.evaluate((button) => {
-          const title = button.previousElementSibling!.querySelector(
-            '[data-web-shell-session-title]',
-          )!;
+          const title =
+            button.parentElement!.previousElementSibling!.querySelector(
+              '[data-web-shell-session-title]',
+            )!;
           const text = document.createRange();
           text.selectNodeContents(button);
           return (
@@ -309,13 +317,35 @@ for (const touch of [false, true]) {
         expect(Math.abs(offset)).toBeLessThan(1);
       };
       const expandAndCheckAlignment = async () => {
-        await expectAligned(label);
+        await expectAligned();
+        await expect(children).toHaveCount(bothPreviews);
         await preview.press('Enter');
-        await expectAligned('Collapse');
+        await expectAligned();
+        await expect(children).toHaveCount(bothPreviews + 10);
+        await expect(progress).toHaveText(
+          `Showing ${base + 10} of 103 sub-sessions`,
+        );
+        await expect(reset).toBeVisible();
+        expect(
+          await reset.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            const more = el.previousElementSibling!.getBoundingClientRect();
+            return (
+              rect.left >= more.right &&
+              rect.right <= el.parentElement!.getBoundingClientRect().right + 1
+            );
+          }),
+        ).toBe(true);
       };
       await badges.nth(1).click();
-      await preview.click();
-      await expect(preview).toHaveText('Collapse');
+      await expect(children).toHaveCount(base);
+      for (const added of [10, 20]) {
+        if (touch) await preview.tap();
+        else await preview.click();
+        await expect(children).toHaveCount(base + added);
+        await expect(preview).toBeInViewport();
+        await expect(reset).toBeInViewport();
+      }
       await badges
         .first()
         .evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -324,6 +354,18 @@ for (const touch of [false, true]) {
       await expandAndCheckAlignment();
       await expect(preview).toBeInViewport();
       await page.keyboard.press('Space');
+      await expect(children).toHaveCount(bothPreviews + 20);
+      await expect(progress).toHaveText(
+        `Showing ${base + 20} of 103 sub-sessions`,
+      );
+      await expect(preview).toBeFocused();
+      await maybeShot(page, touch ? 'touch-batch.png' : 'desktop-batch.png');
+      await reset.press('Space');
+      await expect(children).toHaveCount(bothPreviews);
+      await expect(progress).toHaveText(`Showing ${base} of 103 sub-sessions`);
+      await expect(page.locator('[data-web-shell-child-preview]')).toHaveCount(
+        2,
+      );
       await expect(preview).toHaveText(label);
       await expect(preview).toBeFocused();
       await maybeShot(page, touch ? 'touch-focus.png' : 'desktop-focus.png');
@@ -349,7 +391,9 @@ for (const touch of [false, true]) {
           page.locator('aside[aria-label="Workspace sidebar"]'),
         ).toHaveAttribute('data-narrow', '');
         await expandAndCheckAlignment();
-        await preview.press('Space');
+        await maybeShot(page, 'touch-narrow-batch.png');
+        await reset.tap();
+        await expect(preview).toBeFocused();
         await expect(preview).toHaveText(label);
       }
 

@@ -3469,6 +3469,8 @@ ${v.url}`
   'sidebar.showAllSessions': 'すべて表示',
   'sidebar.showMoreSessions': (v) => `表示 ${v?.['count'] ?? 0} 件追加`,
   'sidebar.subSessions': (v) => `${v?.['count'] ?? 0} サブセッション`,
+  'sidebar.subSessionProgress': (v) =>
+    `サブセッション ${v?.total ?? 0} 件中 ${v?.count ?? 0} 件を表示中`,
   'sidebar.parentSession': '親セッション',
   'sidebar.parentSessionNamed': (v) => `親: ${v?.['name'] ?? ''}`,
   'sidebar.subSessionStatusError': 'エラー',

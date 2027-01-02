@@ -63,6 +63,7 @@ export default defineConfig({
       testMatch: [
         '**/managed-tool-content.shadow.spec.ts',
         '**/web-shell.environment-sub-sessions.spec.ts',
+        '**/web-shell.session-tree.spec.ts',
       ],
     },
     {

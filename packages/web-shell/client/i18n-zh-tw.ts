@@ -3263,6 +3263,8 @@ export const ZH_TW: Record<string, MessageValue> = {
   'sidebar.showAllSessions': '展開顯示',
   'sidebar.showMoreSessions': (v) => `再顯示 ${v?.['count'] ?? 0} 個`,
   'sidebar.subSessions': (v) => `${v?.['count'] ?? 0} 個子會話`,
+  'sidebar.subSessionProgress': (v) =>
+    `已顯示 ${v?.count ?? 0} 個子會話，共 ${v?.total ?? 0} 個`,
   'sidebar.parentSession': '父會話',
   'sidebar.parentSessionNamed': (v) => `父會話：${v?.['name'] ?? ''}`,
   'sidebar.subSessionStatusError': '發生錯誤',

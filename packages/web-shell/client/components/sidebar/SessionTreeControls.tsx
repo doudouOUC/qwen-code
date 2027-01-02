@@ -28,7 +28,7 @@ import {
   TargetIcon,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
-import { getShadowAwareActiveElement } from '../../utils/dom';
+import { getShadowAwareActiveElement, isFocusUnclaimed } from '../../utils/dom';
 import { findScrollContainer } from './use-sidebar-order-freeze';
 import { RunningRingIcon } from '../ui/running-ring';
 import styles from './WebShellSidebar.module.css';
@@ -244,46 +244,96 @@ function measureDisclosureInScroller(
 
 function SessionChildDisclosure({
   disclosure,
-  onToggle,
-  onUnmount,
+  setChildPreview,
   onFocus,
   onBlur,
 }: {
   disclosure: NonNullable<SessionTreeRow['disclosure']>;
-  onToggle: (parentId: string) => void;
-  onUnmount: (parentId: string) => void;
+  setChildPreview: SessionTreeControllers['setChildPreview'];
   onFocus: (parentId: string, element: HTMLElement) => void;
   onBlur: () => void;
 }) {
   const { t } = useI18n();
-  const { hidden, parentId, status, count } = disclosure;
+  const {
+    hidden,
+    parentId,
+    parentLabel,
+    status,
+    count,
+    visibleCount,
+    nextBatch,
+    canCollapse,
+  } = disclosure;
+  const resetLabel = [
+    t('sidebar.collapse'),
+    parentLabel,
+    t('sidebar.subSessions', { count: visibleCount + hidden }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const resetButtonRef = useRef<HTMLButtonElement>(null);
+  const progressRef = useRef<HTMLSpanElement>(null);
+  const resetFocusedRef = useRef(false);
   const toggleRequestedRef = useRef(false);
   const scrollStateRef = useRef<{
     top: number;
     visible: boolean | null;
     contentTop: number | null;
   } | null>(null);
-  useLayoutEffect(() => () => onUnmount(parentId), [onUnmount, parentId]);
+  useLayoutEffect(
+    () => () => setChildPreview(parentId),
+    [setChildPreview, parentId],
+  );
+  // Only announce user actions. A background count change clears stale progress.
+  useLayoutEffect(() => {
+    if (progressRef.current) {
+      progressRef.current.textContent = toggleRequestedRef.current
+        ? t('sidebar.subSessionProgress', {
+            count: visibleCount,
+            total: visibleCount + hidden,
+          })
+        : '';
+    }
+  }, [hidden, t, visibleCount]);
   useLayoutEffect(() => {
     const button = buttonRef.current;
     const toggled = toggleRequestedRef.current;
     toggleRequestedRef.current = false;
     if (!button) return;
-    if (getShadowAwareActiveElement(button) !== button) {
+    if (resetFocusedRef.current && !(canCollapse && hidden > 0)) {
+      resetFocusedRef.current = false;
+      if (isFocusUnclaimed(button.getRootNode())) {
+        button.focus({ preventScroll: true });
+      }
+    } else if (
+      resetFocusedRef.current &&
+      getShadowAwareActiveElement(button) !== resetButtonRef.current
+    ) {
+      resetFocusedRef.current = false;
+    }
+    const active = getShadowAwareActiveElement(button);
+    // WebKit can leave focus on the document after a click or tap.
+    const scrollTarget =
+      active === button || (toggled && isFocusUnclaimed(button.getRootNode()))
+        ? button
+        : active === resetButtonRef.current
+          ? resetButtonRef.current
+          : null;
+    if (!scrollTarget) {
       scrollStateRef.current = null;
       return;
     }
-    const scroller = findScrollContainer(button);
+    const scroller = findScrollContainer(scrollTarget);
     // The primary list is a sibling of its workspace section. Other lists
     // live inside their section, including Live and remote workspaces.
     const stickyHeight =
-      button
+      scrollTarget
         .closest('[data-sidebar-workspace], [data-web-shell-workspace-section]')
         ?.querySelector('[data-web-shell-workspace-header-sticky]')
         ?.getBoundingClientRect().height ?? 0;
     const measured = scroller
-      ? measureDisclosureInScroller(button, scroller, stickyHeight)
+      ? measureDisclosureInScroller(scrollTarget, scroller, stickyHeight)
       : null;
     const top = scroller?.scrollTop ?? 0;
     const visible = measured ? measured.visible : null;
@@ -305,12 +355,16 @@ function SessionChildDisclosure({
     scrollStateRef.current = { top, visible, contentTop };
     if (!toggled && !layoutPush) return;
     // Leave room for the 2px focus outline and its 2px offset.
-    button.style.scrollMarginBlockStart = stickyHeight
+    scrollTarget.style.scrollMarginBlockStart = stickyHeight
       ? `${stickyHeight + 4}px`
       : '';
-    button.scrollIntoView?.({ block: 'nearest' });
+    scrollTarget.scrollIntoView?.({ block: 'nearest' });
     if (scroller) {
-      const after = measureDisclosureInScroller(button, scroller, stickyHeight);
+      const after = measureDisclosureInScroller(
+        scrollTarget,
+        scroller,
+        stickyHeight,
+      );
       scrollStateRef.current = {
         top: scroller.scrollTop,
         visible: after ? after.visible : null,
@@ -318,25 +372,59 @@ function SessionChildDisclosure({
       };
     }
   });
+  const changePreview = (next?: number) => {
+    toggleRequestedRef.current = true;
+    setChildPreview(parentId, next);
+  };
+  // Revealing the last hidden children records an unbounded count so a fully
+  // revealed family absorbs newly loaded children until the user collapses it.
+  const nextPreviewCount = hidden
+    ? hidden <= nextBatch
+      ? Number.POSITIVE_INFINITY
+      : visibleCount + nextBatch
+    : undefined;
   return (
-    <button
-      ref={buttonRef}
-      type="button"
-      className={styles.showAllSessions}
-      data-web-shell-child-preview=""
-      aria-expanded={!hidden}
-      onFocus={(event) => onFocus(parentId, event.currentTarget)}
-      onBlur={onBlur}
-      onClick={() => {
-        toggleRequestedRef.current = true;
-        onToggle(parentId);
-      }}
-    >
-      {hidden
-        ? t('sidebar.showMoreSessions', { count: hidden })
-        : t('sidebar.collapse')}
-      {status && ` · ${sessionTreeChildStatusLabel(status, t)}: ${count}`}
-    </button>
+    <div className={styles.childPreviewActions}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={styles.showAllSessions}
+        data-web-shell-child-preview=""
+        aria-expanded={!hidden}
+        onFocus={(event) => onFocus(parentId, event.currentTarget)}
+        onBlur={onBlur}
+        onClick={() => changePreview(nextPreviewCount)}
+      >
+        {hidden
+          ? t('sidebar.showMoreSessions', { count: nextBatch })
+          : t('sidebar.collapse')}
+        {status && ` · ${sessionTreeChildStatusLabel(status, t)}: ${count}`}
+      </button>
+      {canCollapse && hidden > 0 && (
+        <button
+          ref={resetButtonRef}
+          type="button"
+          className={styles.showAllSessions}
+          aria-label={resetLabel}
+          onFocus={(event) => {
+            resetFocusedRef.current = true;
+            onFocus(parentId, event.currentTarget);
+          }}
+          onBlur={() => {
+            resetFocusedRef.current = false;
+            onBlur();
+          }}
+          onClick={() => {
+            resetFocusedRef.current = false;
+            buttonRef.current?.focus({ preventScroll: true });
+            changePreview();
+          }}
+        >
+          {t('sidebar.collapse')}
+        </button>
+      )}
+      <span ref={progressRef} className="sr-only" role="status" />
+    </div>
   );
 }
 
@@ -1022,8 +1110,7 @@ export function renderSessionTreeRows(
         <SessionChildDisclosure
           key={`more:${row.disclosure.parentId}`}
           disclosure={row.disclosure}
-          onToggle={sessionTree.toggleAll}
-          onUnmount={sessionTree.clearShowAll}
+          setChildPreview={sessionTree.setChildPreview}
           onFocus={sessionTree.focusDisclosure}
           onBlur={sessionTree.blurDisclosure}
         />,
