@@ -33365,8 +33365,9 @@ export function App({
                     const target = event.composedPath()[0];
                     if (
                       target instanceof HTMLInputElement &&
-                      target.hasAttribute('data-workspace-file-filter') &&
-                      target.value.trim()
+                      ((target.hasAttribute('data-workspace-file-filter') &&
+                        target.value.trim()) ||
+                        target.dataset.webPreviewDraft === 'true')
                     ) {
                       event.preventDefault();
                       return;
