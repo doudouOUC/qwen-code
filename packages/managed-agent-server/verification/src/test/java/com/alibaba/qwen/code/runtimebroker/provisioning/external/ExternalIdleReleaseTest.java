@@ -52,6 +52,23 @@ class ExternalIdleReleaseTest {
     }
 
     @Test
+    void theHostRepeatsAReleaseThatWasCutOff() {
+        try (var fixture = new Fixture(h2()); var broker = fixture.broker("broker")) {
+            var stops = stoppableFromTheSecondTime(fixture);
+            RuntimeBindingRecord original = warm(fixture, broker);
+            assertTrue(refusal(broker.releaseIdleWorkspace("tenant", "workspace", request(original))).isRetryable());
+            assertEquals(RuntimeBindingRecord.State.DRAINING, fixture.bindings.findById(original.getBindingId()).getState());
+
+            join(broker.releaseIdleWorkspace("tenant", "workspace", request(original)));
+
+            RuntimeBindingRecord released = fixture.bindings.findById(original.getBindingId());
+            assertEquals(RuntimeBindingRecord.State.RELEASED, released.getState());
+            assertEquals(RuntimeRecoveryEvidence.WORKER_DRAINED, released.getStopEvidence().source());
+            assertEquals(2, stops.get());
+        }
+    }
+
+    @Test
     void aTurnAndAReleaseNeverOverlap() throws Exception {
         verifyTurnAdmission(h2());
     }
@@ -147,19 +164,18 @@ class ExternalIdleReleaseTest {
             fixture.running(binding, "s1", "rs-1");
             assertBusy(fixture, broker, binding, "a running call");
             fixture.jdbc.update("DELETE FROM ma_tool_execution");
+            join(broker.admitTerminalHold("s1", "terminal-1"));
+            assertBusy(fixture, broker, binding, "a terminal");
+            assertEquals(round, stops.get());
+            fixture.jdbc.update("DELETE FROM ma_tool_execution");
             join(broker.releaseIdleWorkspace("tenant", "workspace", request(binding)));
+            assertEquals(round + 1, stops.get());
         }
     }
 
     static void verifyInterrupted(DataSource source) {
         try (var fixture = new Fixture(source)) {
-            var stops = new AtomicInteger();
-            when(fixture.worker.stopExternalWorkspaceDrained(any(), any(), any(), anyLong())).thenAnswer(call -> {
-                // The Worker cannot prove the first stop, and nobody repeats the request of the host.
-                return stops.incrementAndGet() > 1 ? fixture.provider.answer(call.getArgument(0), null)
-                        : CompletableFuture.failedFuture(new RuntimeBrokerException(503, "managed_runtime_unavailable",
-                                "Managed Runtime request failed.", true));
-            });
+            stoppableFromTheSecondTime(fixture);
             RuntimeBindingRecord original;
             try (var before = fixture.broker("before")) {
                 original = warm(fixture, before);
@@ -186,6 +202,7 @@ class ExternalIdleReleaseTest {
                 assertEquals(Map.of("terminated", true), error.getDetails());
                 assertEquals(RuntimeRecoveryEvidence.PROVIDER_TERMINATION,
                         fixture.bindings.findById(next.getBindingId()).getStopEvidence().source());
+                assertEquals(RuntimeBindingRecord.State.RELEASED, fixture.bindings.findById(next.getBindingId()).getState());
             }
         }
     }
@@ -236,6 +253,16 @@ class ExternalIdleReleaseTest {
             stops.incrementAndGet();
             return fixture.provider.answer(call.getArgument(0), null);
         });
+        return stops;
+    }
+
+    /** The Worker cannot prove the first stop. */
+    private static AtomicInteger stoppableFromTheSecondTime(Fixture fixture) {
+        var stops = new AtomicInteger();
+        when(fixture.worker.stopExternalWorkspaceDrained(any(), any(), any(), anyLong())).thenAnswer(call ->
+                stops.incrementAndGet() > 1 ? fixture.provider.answer(call.getArgument(0), null)
+                        : CompletableFuture.failedFuture(new RuntimeBrokerException(503, "managed_runtime_unavailable",
+                                "Managed Runtime request failed.", true)));
         return stops;
     }
 

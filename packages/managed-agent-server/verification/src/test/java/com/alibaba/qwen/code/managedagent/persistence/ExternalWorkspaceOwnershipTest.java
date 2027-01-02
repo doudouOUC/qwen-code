@@ -721,16 +721,20 @@ class ExternalWorkspaceOwnershipTest {
         binding = bindings.claimOperation(binding.getBindingId(), "drainer", Duration.ofMinutes(1));
         binding = bindings.compareAndSet(binding, binding.withDrainRequested(true, Instant.now())
                 .withState(RuntimeBindingRecord.State.DRAINING, binding.getLease(), Instant.now()));
+        var running = com.alibaba.qwen.code.runtimebroker.ToolExecutionRecord.prepared(
+                "execution", "tenant", binding.getBindingId(), binding.getGeneration(), "harness",
+                session.getRuntimeSessionId(), "turn", "call", "digest", Map.of("sessionId", session.getRuntimeSessionId(),
+                        "promptId", "turn", "callId", "call", "argsDigest", "digest"));
+        executions.findOrCreate(running);
+        assertThat(ownership.canStopExternalDrained(binding, bindings)).isFalse();
+        jdbc.update("DELETE FROM ma_tool_execution");
         assertThat(ownership.canStopExternalDrained(binding, bindings)).isTrue();
         binding = bindings.compareAndSet(binding, binding.withState(
                 RuntimeBindingRecord.State.LOST, binding.getLease(), Instant.now()));
         assertThat(ownership.canStopExternalDrained(binding, bindings)).isFalse();
         jdbc.update("UPDATE ma_storage SET fence_operation_id = ?", "retire");
         assertThat(ownership.canStopExternalDrained(binding, bindings)).isTrue();
-        executions.findOrCreate(com.alibaba.qwen.code.runtimebroker.ToolExecutionRecord.prepared(
-                "execution", "tenant", binding.getBindingId(), binding.getGeneration(), "harness",
-                session.getRuntimeSessionId(), "turn", "call", "digest", Map.of("sessionId", session.getRuntimeSessionId(),
-                        "promptId", "turn", "callId", "call", "argsDigest", "digest")));
+        executions.findOrCreate(running);
         assertThat(ownership.canStopExternalDrained(binding, bindings)).isFalse();
         jdbc.update("UPDATE ma_runtime_session SET runtime_generation = runtime_generation - 1 WHERE runtime_session_id = ?",
                 second.getRuntimeSessionId());

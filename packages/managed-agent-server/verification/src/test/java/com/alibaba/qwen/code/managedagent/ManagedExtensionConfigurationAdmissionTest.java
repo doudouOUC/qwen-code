@@ -312,14 +312,15 @@ class ManagedExtensionConfigurationAdmissionTest {
         }
     }
 
-    @Test
-    void anActiveInstallMovesToTheNextRuntimeDuringATurn() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {RuntimeRecoveryEvidence.PROVIDER_TERMINATION, RuntimeRecoveryEvidence.WORKER_DRAINED})
+    void anActiveInstallMovesToTheNextRuntimeDuringATurn(String source) throws Exception {
         var install = new InitialInstall();
         install.commit("preparing", "prepared", "committed", "active");
         install.admit("first");
         assertRefused("managed_session_extension_record_rejected", () -> install.commit("active"));
         assertRefused("managed_session_extension_record_rejected", () -> install.commitAs("active", "moved_with_other_packages"));
-        // Without provider-confirmed termination evidence, a move-shaped commit must not waive the idle gate.
+        // Without evidence that the old worker ended, a move-shaped commit must not waive the idle gate.
         assertRefused("turn_active", () -> install.commitAs("active", "moved"));
         insertRuntimeBinding(install.workspace, "old-binding", 1, "READY", null, null);
         assertRefused("turn_active", () -> install.commitAs("active", "moved"));
@@ -329,8 +330,8 @@ class ManagedExtensionConfigurationAdmissionTest {
         assertRefused("turn_active", () -> install.commitAs("active", "moved"));
 
         updateRuntimeBindingEvidence("old-binding", "RELEASED",
-                recoveryEvidence(RuntimeRecoveryEvidence.Fact.JOURNAL_LOST, RuntimeRecoveryEvidence.PROVIDER_TERMINATION),
-                recoveryEvidence(RuntimeRecoveryEvidence.Fact.WRITERS_STOPPED, RuntimeRecoveryEvidence.PROVIDER_TERMINATION));
+                recoveryEvidence(RuntimeRecoveryEvidence.Fact.JOURNAL_LOST, source),
+                recoveryEvidence(RuntimeRecoveryEvidence.Fact.WRITERS_STOPPED, source));
         install.commitAs("active", "moved");
         JsonNode moved = ManagedMcpSettings.find(jdbc, "tenant", install.session);
         assertThat(moved.at("/rootSnapshotRef/resourceId").asText()).isEqualTo("next-root");

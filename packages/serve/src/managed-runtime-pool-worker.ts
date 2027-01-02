@@ -263,12 +263,12 @@ function canonicalize(value: unknown): unknown {
 }
 
 function slotIdentityKey(
-  runtimeInstanceId: string,
-  runtimeIncarnation: string,
-  leaseId: string,
-  epoch: number,
+  boot: Pick<
+    ManagedContextBoot,
+    'runtimeInstanceId' | 'runtimeIncarnation' | 'leaseId' | 'epoch'
+  >,
 ): string {
-  return `${runtimeInstanceId}\0${runtimeIncarnation}\0${leaseId}\0${epoch}`;
+  return `${boot.runtimeInstanceId}\0${boot.runtimeIncarnation}\0${boot.leaseId}\0${boot.epoch}`;
 }
 
 function writeJson(
@@ -384,6 +384,8 @@ export async function startManagedRuntimePoolWorker(
   const closingPromises = new Map<string, Promise<void>>();
   const registering = new Map<string, Promise<void>>();
   const registeringMounts = new Set<string>();
+  // Bindings whose saved drain this process could not read.
+  const unreadableDrains = new Set<string>();
   let isClosing = false;
 
   const closeSlot = async (slot: PoolSlot): Promise<void> => {
@@ -408,12 +410,7 @@ export async function startManagedRuntimePoolWorker(
       ...runtime,
       boot,
       canonicalBoot: JSON.stringify(canonicalize(boot)),
-      identityKey: slotIdentityKey(
-        boot.runtimeInstanceId,
-        boot.runtimeIncarnation,
-        boot.leaseId,
-        boot.epoch,
-      ),
+      identityKey: slotIdentityKey(boot),
       tokenHash: hashSecret(boot.token),
       tokenBytes: Buffer.from(boot.token, 'utf8'),
     };
@@ -576,12 +573,7 @@ export async function startManagedRuntimePoolWorker(
         'Workspace slot token cannot match pool control token.',
       );
     }
-    const identityKey = slotIdentityKey(
-      slotBoot.runtimeInstanceId,
-      slotBoot.runtimeIncarnation,
-      slotBoot.leaseId,
-      slotBoot.epoch,
-    );
+    const identityKey = slotIdentityKey(slotBoot);
     const canonicalBoot = JSON.stringify(canonicalize(slotBoot));
     // A second build of one identity would take the process ledger of the
     // first for that of an exited worker, and stop its commands.
@@ -590,7 +582,10 @@ export async function startManagedRuntimePoolWorker(
     }
     const findConflict = (): PoolAnswer | undefined => {
       if (isClosing) return POOL_CLOSING;
-      if (slotsByIdentity.get(identityKey)?.publication?.isDrained) {
+      if (
+        unreadableDrains.has(identityKey) ||
+        slotsByIdentity.get(identityKey)?.publication?.isDrained
+      ) {
         return BINDING_DRAINED;
       }
       const known = [
@@ -648,7 +643,10 @@ export async function startManagedRuntimePoolWorker(
       let runtime: SlotRuntime;
       try {
         runtime = await build();
-      } catch {
+      } catch (error) {
+        process.stderr.write(
+          `qwen managed-runtime-worker: slot of ${slotBoot.workspaceId} did not start: ${error}\n`,
+        );
         return INVALID_REQUEST;
       }
       // Another identity can have taken the token or the last place meanwhile.
@@ -761,14 +759,7 @@ export async function startManagedRuntimePoolWorker(
       if (
         boot &&
         !slotsByTokenHash.has(hashSecret(boot.token)) &&
-        !slotsByIdentity.has(
-          slotIdentityKey(
-            boot.runtimeInstanceId,
-            boot.runtimeIncarnation,
-            boot.leaseId,
-            boot.epoch,
-          ),
-        )
+        !slotsByIdentity.has(slotIdentityKey(boot))
       ) {
         commitSlot(boot, UNAVAILABLE_SLOT);
       }
@@ -792,6 +783,8 @@ export async function startManagedRuntimePoolWorker(
           undrained.push([name, boot]);
         }
       } catch {
+        // With a valid boot document, the failure is in the saved drain.
+        if (boot) unreadableDrains.add(slotIdentityKey(boot));
         notRestored(name, boot, INVALID_REQUEST);
       }
     }
@@ -854,12 +847,12 @@ export async function startManagedRuntimePoolWorker(
       const runtimeIncarnation = req.body['runtimeIncarnation'];
       const leaseId = req.body['leaseId'];
       const epoch = req.body['epoch'];
-      const identityKey = slotIdentityKey(
+      const identityKey = slotIdentityKey({
         runtimeInstanceId,
         runtimeIncarnation,
         leaseId,
         epoch,
-      );
+      });
       while (registering.has(identityKey)) {
         await registering.get(identityKey);
       }

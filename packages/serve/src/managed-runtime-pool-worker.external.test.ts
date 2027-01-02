@@ -5,6 +5,7 @@
  */
 
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +22,10 @@ import {
   type ManagedRuntimePoolBoot,
   type ManagedRuntimePoolWorkerHandle,
 } from './managed-runtime-pool-worker.js';
+import {
+  MANAGED_RUNTIME_TERMINAL_ROUTE,
+  ManagedRuntimeTerminals,
+} from './managed-runtime-terminal.js';
 
 vi.mock('./managed-external-pool-slot.js', async (importOriginal) => {
   const actual =
@@ -188,6 +193,23 @@ describe.skipIf(process.platform === 'win32')('external pool worker', () => {
   const drain = (boot: ManagedExternalContextBoot) =>
     post(STOP, boot.token, { protocolVersion: 2, channel: 'all' }, boot);
 
+  const upgrade = (boot: ManagedExternalContextBoot) =>
+    new Promise<number | undefined>((resolve, reject) => {
+      http
+        .get(`${pool.ready.url}${MANAGED_RUNTIME_TERMINAL_ROUTE.path}`, {
+          headers: {
+            authorization: `Bearer ${boot.token}`,
+            connection: 'Upgrade',
+            upgrade: 'websocket',
+          },
+        })
+        .on('response', (response) => {
+          response.resume();
+          resolve(response.statusCode);
+        })
+        .on('error', reject);
+    });
+
   it('serves several bindings, each under its own token and identity', async () => {
     const a = await prepare('a');
     const b = await prepare('b');
@@ -285,6 +307,9 @@ describe.skipIf(process.platform === 'win32')('external pool worker', () => {
     expect((await attest(a)).status).toBe(401);
     expect(await drain(a)).toEqual(first);
     expect((await attest(b)).status).toBe(200);
+    // The terminals of a live slot answer 400, because a header is missing.
+    expect(await upgrade(a)).toBe(401);
+    expect(await upgrade(b)).toBe(400);
     await expect(register('a')).resolves.toMatchObject({
       status: 409,
       body: { code: 'managed_runtime_pool_drained' },
@@ -400,24 +425,34 @@ describe.skipIf(process.platform === 'win32')('external pool worker', () => {
 
   it('does not serve a binding whose saved drain it cannot read', async () => {
     const a = await prepare('a');
+    await fs.cp(path.join(root, 'contexts/a'), path.join(root, 'contexts/z'), {
+      recursive: true,
+    });
     await register('a');
     await drain(a);
     const marker = path.join(root, 'contexts/a/drained.json');
     const saved = JSON.parse(await fs.readFile(marker, 'utf8'));
+    vi.mocked(buildManagedExternalPoolSlot).mockClear();
     for (const broken of [
-      null,
-      false,
-      {},
-      { ...saved, state: 'undrained' },
-      { ...saved, proof: {} },
-      { ...saved, receipts: undefined },
+      '{',
+      'null',
+      'false',
+      '{}',
+      JSON.stringify({ ...saved, state: 'undrained' }),
+      JSON.stringify({ ...saved, proof: {} }),
+      JSON.stringify({ ...saved, receipts: undefined }),
     ]) {
-      await fs.writeFile(marker, JSON.stringify(broken));
+      await fs.writeFile(marker, broken);
       await restart();
       expect((await attest(a)).status).toBe(503);
       expect((await drain(a)).status).toBe(409);
       expect((await register('a')).status).toBe(400);
+      expect(await register('z')).toMatchObject({
+        status: 409,
+        body: { code: 'managed_runtime_pool_drained' },
+      });
     }
+    expect(buildManagedExternalPoolSlot).not.toHaveBeenCalled();
     await fs.writeFile(marker, JSON.stringify(saved));
     await restart();
     expect((await drain(a)).body).toMatchObject(saved);
@@ -432,10 +467,37 @@ describe.skipIf(process.platform === 'win32')('external pool worker', () => {
       status: 200,
       body: { state: 'unknown' },
     });
+    expect((await attest(a)).status).toBe(200);
     await fs.rm(marker, { recursive: true });
     await expect(drain(a)).resolves.toMatchObject({
       body: { state: 'drained' },
     });
+  });
+
+  it('says why a slot did not start or did not close', async () => {
+    const stderr = vi
+      .spyOn(process.stderr, 'write')
+      .mockImplementation(() => true);
+    const a = await prepare('a');
+    vi.mocked(buildManagedExternalPoolSlot).mockRejectedValueOnce(
+      new Error('no space left'),
+    );
+    expect((await register('a')).status).toBe(400);
+    expect((await register('a')).status).toBe(200);
+    vi.spyOn(
+      ManagedRuntimeTerminals.prototype,
+      'dispose',
+    ).mockImplementationOnce(() => {
+      throw new Error('still running');
+    });
+    expect((await drain(a)).body).toMatchObject({ state: 'drained' });
+    await vi.waitFor(() => expect(stderr).toHaveBeenCalledTimes(2));
+    const messages = stderr.mock.calls.map(([line]) => String(line));
+    stderr.mockRestore();
+    expect(messages).toEqual([
+      expect.stringMatching(/workspace-a did not start: .*no space left\n$/),
+      expect.stringMatching(/workspace-a did not close: .*still running\n$/),
+    ]);
   });
 
   it('limits the live slots, not the drained ones', async () => {

@@ -113,7 +113,7 @@ Each slot has its own mount, installed contexts, file history, publication chann
 These things belong to the process and are shared:
 
 - `HOME`, the environment, the user and the memory.
-- The 64 MiB limit for output of background commands that the Broker has not pulled yet. Today each registry has its own limit, which would allow 1 GiB for 16 slots. The slots share one limit. The rule that an empty outbox always takes one entry keeps one slot from stopping another.
+- The 64 MiB limit for output of background commands that the Broker has not pulled yet. Today each registry has its own limit, which would allow 1 GiB for 16 slots. The slots share one limit. When it is reached, output that nobody collects can slow down the background commands of other slots, but not stop them: a command whose output is collected can always add its next entry.
 
 A request finds its slot through its token. The slot then checks lease, generation and mount as today.
 
@@ -142,7 +142,7 @@ The Broker sends `stop-drained` with the token of the binding, as today. Today t
 1. The Worker writes the proof to `drained.json` **before** it answers `drained`. If it cannot write the file, it answers `unknown`.
 2. From then on, the token opens nothing except `stop-drained`, which returns the same proof.
 3. The Worker closes the terminals and the MCP connections of the slot. The slot no longer counts for the limit, and its directory can be used by a new binding.
-4. A restarted Worker does not serve a directory with `drained.json`. It only returns the saved proof. It reads all these directories before it starts any slot, so that a second directory with the same identity cannot start a drained binding again. A registration of such a directory gets `409 managed_runtime_pool_drained`. A binding whose `drained.json` is unreadable or incomplete counts as not restored (step 4), so it is not served either.
+4. A restarted Worker does not serve a directory with `drained.json`. It only returns the saved proof. It reads all these directories before it starts any slot, so that a second directory with the same identity cannot start a drained binding again. A registration of such a directory gets `409 managed_runtime_pool_drained`. A binding whose `drained.json` is unreadable or incomplete counts as not restored (step 4), and no other directory with its identity can start it either.
 
 When the Broker has released the binding, the provider removes the slot with the existing unregister route and deletes the directory.
 

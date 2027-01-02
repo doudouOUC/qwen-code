@@ -71,7 +71,8 @@ public class ExternalWorkspaceReleaseController {
         }
         RequestIdFilter.useClientId(request, response, input.requestId());
         if (broker == null) {
-            throw unconfirmed();
+            throw new RuntimeBrokerException(503, "runtime_broker_unavailable",
+                    "This server has no Runtime Broker.", false);
         }
         try {
             broker.releaseIdleWorkspace(request.getHeader(TenantContextFilter.HEADER), input.workspaceId(),

@@ -113,7 +113,7 @@ Authorization: Bearer <pool token>
 以下内容属于进程，由所有槽位共用：
 
 - `HOME`、环境变量、系统用户和内存。
-- Broker 尚未拉取的后台命令输出的 64 MiB 上限。目前每个注册表各有一份上限，16 个槽位就会允许 1 GiB。槽位改为共用一份。「空的 outbox 总能放入一条」这条规则保证一个槽位不会卡住另一个。
+- Broker 尚未拉取的后台命令输出的 64 MiB 上限。目前每个注册表各有一份上限，16 个槽位就会允许 1 GiB。槽位改为共用一份。达到上限后，没人拉取的输出会拖慢其他槽位的后台命令，但不会让它们停住：输出有人拉取的命令总能放入下一条。
 
 请求通过 token 找到槽位，槽位再像现在一样检查 lease、generation 和 mount。
 
@@ -142,7 +142,7 @@ Broker 仍然用绑定的 token 发送 `stop-drained`。目前它只阻止新工
 1. Worker 在应答 `drained` **之前**，先把证明写入 `drained.json`。如果写不进去，就返回 `unknown`。
 2. 从此以后，这个 token 除了 `stop-drained` 什么都不能用，而 `stop-drained` 返回同一份证明。
 3. Worker 关闭该槽位的终端和 MCP 连接。该槽位不再占用名额，它的目录可以给新绑定使用。
-4. 重启后的 Worker 不再服务带有 `drained.json` 的目录，只返回保存的证明。它先读完所有这类目录，再启动任何槽位，所以身份相同的另一个目录不能让已 drain 的绑定重新运行。注册这样的目录会得到 `409 managed_runtime_pool_drained`。如果 `drained.json` 无法读取或内容不完整，这个绑定按恢复失败处理（第 4 步），同样不会被服务。
+4. 重启后的 Worker 不再服务带有 `drained.json` 的目录，只返回保存的证明。它先读完所有这类目录，再启动任何槽位，所以身份相同的另一个目录不能让已 drain 的绑定重新运行。注册这样的目录会得到 `409 managed_runtime_pool_drained`。如果 `drained.json` 无法读取或内容不完整，这个绑定按恢复失败处理（第 4 步），身份相同的其他目录也不能启动它。
 
 Broker 释放绑定后，provider 用现有的 unregister 路由移除槽位，并删除这个目录。
 

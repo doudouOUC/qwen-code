@@ -55,8 +55,11 @@ class ExternalWorkspaceReleaseControllerTest {
         when(broker.releaseIdleWorkspace(any(), any(), any()))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("private detail")));
         mvc.perform(operator().content(BODY)).andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.error.code").value("runtime_binding_unavailable"));
-        mvc(null).perform(operator().content(BODY)).andExpect(status().isServiceUnavailable());
+                .andExpect(jsonPath("$.error.code").value("runtime_binding_unavailable"))
+                .andExpect(jsonPath("$.error.retryable").value(true));
+        mvc(null).perform(operator().content(BODY)).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("runtime_broker_unavailable"))
+                .andExpect(jsonPath("$.error.retryable").value(false));
     }
 
     @Test

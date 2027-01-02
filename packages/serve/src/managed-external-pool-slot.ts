@@ -156,7 +156,11 @@ export async function buildManagedExternalPoolSlot(
       });
       // The process goes on for other bindings, so what this one still holds,
       // such as its MCP servers, has to end now. An unregister retries this.
-      void close().catch(() => {});
+      void close().catch((error: unknown) => {
+        process.stderr.write(
+          `qwen managed-runtime-worker: slot of ${boot.workspaceId} did not close: ${error}\n`,
+        );
+      });
     },
   });
   try {

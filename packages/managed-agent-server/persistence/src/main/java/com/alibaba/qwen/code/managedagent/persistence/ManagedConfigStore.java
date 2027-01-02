@@ -143,19 +143,18 @@ final class ManagedConfigStore {
                         + " AND workspace_id = ? AND workspace_generation = ? AND storage_id = ?"
                         + " AND binding_state = 'RELEASED' AND loss_evidence_json IS NOT NULL"
                         + " AND stop_evidence_json IS NOT NULL" + JdbcLockClauses.share(jdbc),
-                (row, index) -> isProviderTerminated(row.getString(1), row.getString(2)),
+                (row, index) -> isWorkerTerminated(row.getString(1), row.getString(2)),
                 bindingId, generation, session.tenantId(), session.workspace().getWorkspaceId(),
                 Long.toString(session.workspace().getWorkspaceGeneration()),
                 session.workspace().getStorageId());
         return rows.size() == 1 && Boolean.TRUE.equals(rows.getFirst());
     }
 
-    private static boolean isProviderTerminated(String lossJson, String stopJson) {
+    private static boolean isWorkerTerminated(String lossJson, String stopJson) {
         try {
             RuntimeRecoveryEvidence loss = RuntimeRecoveryEvidence.fromJson(lossJson);
             RuntimeRecoveryEvidence stop = RuntimeRecoveryEvidence.fromJson(stopJson);
-            return loss != null && stop != null
-                    && RuntimeRecoveryEvidence.PROVIDER_TERMINATION.equals(stop.source());
+            return loss != null && stop != null && stop.endsWorker();
         } catch (RuntimeException invalid) {
             return false;
         }

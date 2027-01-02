@@ -325,9 +325,10 @@ that the provider received for this generation.
 | Answer                          | Meaning                                                                               |
 | ------------------------------- | ------------------------------------------------------------------------------------- |
 | `200 {"released":true}`         | The Worker proved its drain. Also for a repeated request. The slot can be deleted     |
-| `409 workspace_busy`            | A Session has a Turn, call, background run, message or staged output. Nothing changed |
+| `409 workspace_busy`            | Has a Turn, call, terminal, background run, message or staged output. Nothing changed |
 | `404 runtime_binding_not_found` | The tenant has no shared external binding with these IDs                              |
 | `503`, retryable                | Not finished. Repeat the request; the next request of a Session finishes it too       |
+| `503`, not retryable            | This server has no Runtime Broker                                                     |
 
 The next Turn of a Session starts the next generation. The changes of earlier Turns
 can no longer be undone then, so do not release after a short idle time.

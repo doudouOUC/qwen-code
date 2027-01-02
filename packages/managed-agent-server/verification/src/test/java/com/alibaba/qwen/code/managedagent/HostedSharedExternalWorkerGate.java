@@ -166,8 +166,12 @@ class HostedSharedExternalWorkerGate extends HostedExternalWorkerFixture {
         completeTurn(sessions[0], "EXT_BEFORE");
         String held = hold(OTHER, sessions[1]);
         JsonNode a = slot(WORKSPACE);
+        ProcessHandle mcp = mcp(WORKSPACE);
         assertThat(release(OTHER, slot(OTHER), 409).at("/error/code").asText()).isEqualTo("workspace_busy");
+        assertThat(mcp.isAlive()).isTrue();
         assertThat(release(WORKSPACE, a, 200).path("released").asBoolean()).isTrue();
+        await().atMost(Duration.ofSeconds(20)).until(() -> !mcp.isAlive());
+        assertThat(mcp(OTHER).isAlive()).isTrue();
         assertThat(attest(a, a, a)).as("the released lease").isEqualTo(401);
         assertThat(servedSlots()).isEqualTo(1);
 
@@ -215,6 +219,12 @@ class HostedSharedExternalWorkerGate extends HostedExternalWorkerFixture {
         close(sessions[0]);
         close(sessions[1]);
         assertThat(modelFailure.get()).isNull();
+    }
+
+    private ProcessHandle mcp(String workspace) throws Exception {
+        String root = mounts.get(workspace).toString();
+        return events("mcp.start").stream().filter(event -> event.path("cwd").asText().equals(root))
+                .map(event -> ProcessHandle.of(event.path("pid").asLong()).orElseThrow()).findFirst().orElseThrow();
     }
 
     /** What the host of the worker asks for, with the provision request that it got for the slot. */
