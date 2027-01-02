@@ -542,7 +542,7 @@ describe('Hosted Harness stored definitions', () => {
         (await input.toolTurn!.declarations(input.signal)).map(
           (tool) => tool.name,
         ),
-      ).toEqual(['read_file', 'glob']);
+      ).toEqual(['read_file', 'glob', 'grep_search']);
       return { text: 'read only', model: 'test-model' };
     });
     const prompt = [{ type: 'text', text: 'Review the change' }];
@@ -632,7 +632,7 @@ describe('Hosted Harness stored definitions', () => {
         (await input.toolTurn!.declarations(input.signal)).map(
           (tool) => tool.name,
         ),
-      ).toEqual(['read_file', 'glob']);
+      ).toEqual(['read_file', 'glob', 'grep_search']);
       return { text: 'read only', model: 'test-model' };
     });
     const prompt = [{ type: 'text', text: 'Review the change' }];

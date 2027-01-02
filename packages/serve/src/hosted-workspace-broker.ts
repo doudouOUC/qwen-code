@@ -358,6 +358,7 @@ export class HostedWorkspaceBroker {
     return base;
   }
   private capabilityResolution?: Promise<void>;
+  private externalGrepSupported = false;
   provisionerKind?: string;
   mcpParkable = false;
   /** The external Worker declared that it supervises background work. */
@@ -400,6 +401,10 @@ export class HostedWorkspaceBroker {
     if (this.capability === undefined)
       throw new Error('Runtime capability is unavailable before resolution.');
     return this.capability;
+  }
+
+  get grepSupported(): boolean {
+    return this.externalGrepSupported;
   }
 
   constructor(
@@ -509,17 +514,50 @@ export class HostedWorkspaceBroker {
     };
   }
 
-  async resolveCapabilities(): Promise<void> {
+  async resolveCapabilities(options?: {
+    readonly refresh?: boolean;
+    readonly signal?: AbortSignal;
+  }): Promise<void> {
+    if (options?.refresh) {
+      const response = await this.harnessRequest(
+        '/runtimes:capabilities',
+        {},
+        options.signal,
+      );
+      this.readRuntime(response);
+      this.externalGrepSupported = response['grepSupported'] === true;
+      return;
+    }
     if (this.capability !== undefined) return;
     await (this.capabilityResolution ??= this.harnessRequest(
       '/runtimes:capabilities',
       {},
+      options?.signal,
     )
-      .then((response) => this.readRuntime(response))
+      .then((response) => {
+        this.readRuntime(response);
+        this.externalGrepSupported = response['grepSupported'] === true;
+      })
       .catch((cause: unknown) => {
         this.capabilityResolution = undefined;
         throw cause;
       }));
+  }
+
+  async resolveExternalGrepSupported(signal?: AbortSignal): Promise<boolean> {
+    try {
+      await this.resolveCapabilities({ refresh: true, signal });
+      return this.externalGrepSupported;
+    } catch (cause) {
+      if (
+        cause instanceof HostedWorkspaceBrokerRejection &&
+        cause.status === 404
+      ) {
+        this.externalGrepSupported = false;
+        return false;
+      }
+      throw cause;
+    }
   }
 
   /** With a `turnSignal`, the read is repeated while the Broker is out. */
@@ -538,6 +576,7 @@ export class HostedWorkspaceBroker {
         )
       : this.harnessRequest('/runtimes:capabilities', {}));
     this.readRuntime(response);
+    this.externalGrepSupported = response['grepSupported'] === true;
     if (response['workspaceContext'] == null) return null;
     const context = object(response['workspaceContext']);
     const cwd = context['cwdRelative'];
@@ -1754,8 +1793,9 @@ export class HostedWorkspaceBroker {
   private harnessRequest(
     path: string,
     body: Record<string, unknown>,
+    signal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
-    return this.request(path, body, true);
+    return this.request(path, body, true, undefined, signal, signal);
   }
 
   /**

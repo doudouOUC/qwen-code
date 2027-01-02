@@ -316,11 +316,20 @@ class ManagedSubagentApprovalModeTest {
         ManagedExtensionAgentLaunch.require(jdbc, records, parent,
                 launch("default", "sql:auto-editor", pin, bundleRef, contribRef), packages);
 
-        // 4. Undeclared subagent retains parent mode verbatim.
+        // 4. Undeclared subagent retains parent mode verbatim and admits grep_search on both SHELL and READ profiles.
         jdbc.update("UPDATE ma_session SET approval_mode = 'yolo', selected_approval_mode = 'yolo'"
                 + " WHERE tenant_id = 'tenant' AND session_id = 'parent'");
         ManagedExtensionAgentLaunch.require(jdbc, records, parent,
                 launch("yolo", "sql:plain", pin, bundleRef, contribRef), null);
+        ObjectNode grepLaunch = launch("yolo", "sql:plain", pin, bundleRef, contribRef);
+        ((ObjectNode) grepLaunch.get("extensionAgent")).putArray("toolNames")
+                .add("read_file").add("glob").add("grep_search");
+        ManagedExtensionAgentLaunch.require(jdbc, records, parent, grepLaunch, null);
+        var readParent = new SessionRecord("tenant", "parent", "agent", null, "Parent", "ACTIVE",
+                null, null, 0, 0, 0, 0, 0, null, 0,
+                new ContextBinding("tenant", "workspace", 1, "storage", ".", "config", 1),
+                "yolo", WorkspaceToolProfiles.READ);
+        ManagedExtensionAgentLaunch.require(jdbc, records, readParent, grepLaunch, null);
 
         // 5. Older Hosted Harness lacking subagent-approval-mode/1 is refused with 409 unsupported_feature on apply.
         var sessionStore = mock(SessionPolicyStore.class);

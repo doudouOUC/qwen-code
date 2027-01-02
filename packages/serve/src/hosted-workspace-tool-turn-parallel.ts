@@ -46,6 +46,15 @@ const SIBLING_FAILURE_ABORT = Symbol('hosted-parallel-sibling-failure');
 const HOSTED_GLOB_TRUNCATION_HINT =
   '\n---\n[Result truncated to fit the durable Session limit. Narrow the pattern or path.]';
 
+const HOSTED_GREP_TRUNCATION_HINT =
+  '\n---\n[Result truncated to fit the durable Session limit. Narrow the pattern, path, glob or limit.]';
+
+export function hostedSearchTruncationHint(toolName: string): string {
+  return toolName === 'grep_search'
+    ? HOSTED_GREP_TRUNCATION_HINT
+    : HOSTED_GLOB_TRUNCATION_HINT;
+}
+
 export interface HostedConcurrencyCandidate {
   readonly call: ToolCallRequestInfo;
   readonly isShell: boolean;
@@ -218,13 +227,15 @@ export function hostedReadRangeGuidance(resident: boolean): string {
 }
 
 /**
- * Keeps the longest whole-line prefix of a glob result that fits, followed by
- * a narrowing hint. Returns undefined when the response has no text output to
- * truncate or even the empty list does not fit.
+ * Keeps the longest whole-line prefix of a search result (`glob` or
+ * `grep_search`) that fits, followed by a narrowing hint. Returns undefined
+ * when the response has no text output to truncate or even the empty list
+ * does not fit.
  */
 export function truncateHostedGlobResponse(
   parts: Part[],
   fits: (candidate: Part[]) => boolean,
+  hint: string = HOSTED_GLOB_TRUNCATION_HINT,
 ): Part[] | undefined {
   const functionResponse = parts[0]?.functionResponse;
   const response = functionResponse?.response as
@@ -241,7 +252,7 @@ export function truncateHostedGlobResponse(
           ...functionResponse,
           response: {
             ...response,
-            output: lines.join('\n') + HOSTED_GLOB_TRUNCATION_HINT,
+            output: lines.join('\n') + hint,
             outputTruncated: true,
           },
         },
@@ -338,15 +349,20 @@ export function formatHostedBrokerToolResult(params: {
       HTTP_MANAGED_SESSION_STORE_CONTRACT.maxInlineResourceBytes ||
     !fitsInline('tool_result', converted, model)
   ) {
-    // A glob result is a path list: keep the prefix that fits rather
-    // than omitting the whole result, so the model can narrow and retry.
-    if (call.name === 'glob') {
+    // A search result (`glob` or `grep_search`) is line-oriented: keep the
+    // prefix that fits rather than omitting the whole result, so the model
+    // can narrow and retry.
+    if (call.name === 'glob' || call.name === 'grep_search') {
       const fits = (candidate: Part[]) =>
         Buffer.byteLength(
           JSON.stringify({ executionCallId, ...candidate[0] }),
         ) <= HTTP_MANAGED_SESSION_STORE_CONTRACT.maxInlineResourceBytes &&
         fitsInline('tool_result', candidate, model);
-      const truncated = truncateHostedGlobResponse(converted, fits);
+      const truncated = truncateHostedGlobResponse(
+        converted,
+        fits,
+        hostedSearchTruncationHint(call.name),
+      );
       if (truncated) {
         converted = truncated;
         outcome = Buffer.from(

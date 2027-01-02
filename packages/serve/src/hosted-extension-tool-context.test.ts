@@ -121,6 +121,39 @@ describe('Hosted extension native tool context', () => {
         pattern: '**/*.md',
       }),
     ).toMatchObject({ path: 'references', pattern: '**/*.md' });
+    expect(
+      extensionToolInput('root', config, 'grep_search', {
+        extension_source: source,
+        path: 'extension://one/references',
+        pattern: 'extension://other/literal',
+      }),
+    ).toMatchObject({
+      path: 'references',
+      pattern: 'extension://other/literal',
+      managedExtension: { pin },
+    });
+    expect(
+      extensionToolDeclaration(
+        {
+          name: 'grep_search',
+          description: 'Grep',
+          parametersJsonSchema: {
+            type: 'object',
+            properties: {
+              pattern: { type: 'string' },
+              path: { type: 'string' },
+            },
+          },
+        },
+        config,
+      ).parametersJsonSchema,
+    ).toMatchObject({
+      properties: {
+        extension_source: {
+          additionalProperties: false,
+        },
+      },
+    });
     for (const file_path of [
       'extension://other/data.txt',
       'extension://one/../private.txt',
@@ -132,5 +165,12 @@ describe('Hosted extension native tool context', () => {
           file_path,
         }),
       ).toThrow();
+    expect(() =>
+      extensionToolInput('root', config, 'grep_search', {
+        extension_source: source,
+        path: 'extension://other/references',
+        pattern: 'needle',
+      }),
+    ).toThrow('Asset path names another extension.');
   });
 });

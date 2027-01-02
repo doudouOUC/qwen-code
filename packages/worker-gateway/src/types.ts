@@ -124,6 +124,7 @@ export interface PersonalWorkspaceRecord {
   readonly isolationClass: WorkspaceIsolationClass;
   /** Live management response only, when Serve owns Java capability sync. */
   readonly foregroundShellSupported?: boolean;
+  readonly grepSupported?: boolean;
   readonly markerId: string | null;
   readonly sourceWorkspaceId?: string | null;
   readonly createdAt: number;

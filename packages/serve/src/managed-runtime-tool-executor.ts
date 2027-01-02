@@ -3790,8 +3790,12 @@ export class ManagedToolExecutor {
             signal: entry.controller.signal,
             sessionId: entry.reference.sessionId,
             root: tools.directory,
-            ownsAnotherSessionDir: this.ownsAnotherSessionDir,
-            siblingSessionDirsFor: this.options.siblingSessionDirsFor,
+            ownsAnotherSessionDir: tools.extensionAssets
+              ? undefined
+              : this.ownsAnotherSessionDir,
+            siblingSessionDirsFor: tools.extensionAssets
+              ? undefined
+              : this.options.siblingSessionDirsFor,
             realpathDeepestExisting,
             relativizeText: relativizeGlobText,
           },

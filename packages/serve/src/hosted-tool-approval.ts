@@ -100,9 +100,9 @@ const PREAPPROVED_TOOLS: Readonly<
   ],
 };
 
-// Native glob is pre-approved only for profiles that support search.
+// Native search tools are pre-approved only for profiles that support search.
 // Undeclared calls are refused before approval; MCP names stay namespaced.
-const SEARCH_PREAPPROVED_TOOLS: readonly string[] = ['glob'];
+const SEARCH_PREAPPROVED_TOOLS: readonly string[] = ['glob', 'grep_search'];
 
 /**
  * Reads a tool profile's approval settings. `plan` needs its own planning

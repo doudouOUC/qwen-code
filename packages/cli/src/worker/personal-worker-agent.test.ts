@@ -10,6 +10,12 @@ import { WebSocketServer } from 'ws';
 import { PersonalWorkerAgent } from './personal-worker-agent.js';
 import { runPersonalWorkerStreamSession } from './personal-worker-stream.js';
 
+const { canUseRipgrepMock } = vi.hoisted(() => ({
+  canUseRipgrepMock: vi.fn<
+    (useBuiltin?: boolean, signal?: AbortSignal) => Promise<boolean>
+  >(async () => false),
+}));
+
 // Keep the no-grep registration contract independent of the host's rg probe.
 vi.mock(
   '@qwen-code/qwen-code-core/utils/ripgrepUtils.js',
@@ -17,7 +23,7 @@ vi.mock(
     ...(await original<
       typeof import('@qwen-code/qwen-code-core/utils/ripgrepUtils.js')
     >()),
-    canUseRipgrep: async () => false,
+    canUseRipgrep: canUseRipgrepMock,
   }),
 );
 
@@ -27,6 +33,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   send.mockClear();
+  canUseRipgrepMock.mockReset().mockResolvedValue(false);
 });
 
 const fileCapabilities = [
@@ -284,4 +291,89 @@ it('requires a matching poll response and invalidates it on transport failure', 
       singleRootFreeBytes: expect.any(Number),
     },
   });
+});
+
+it.each([false, true])(
+  'advertises files/grep/1 on hello, heartbeat, and long-poll when ripgrep probe succeeds (allowShell: %s)',
+  async (allowShell) => {
+    canUseRipgrepMock.mockResolvedValue(true);
+    const { ws, welcome, close } = await gateway(false, undefined, allowShell);
+    try {
+      const [hello] = await once(ws, 'message');
+      ws.send(JSON.stringify(welcome));
+      const [heartbeat] = await once(ws, 'message');
+      for (const [type, frame] of Object.entries({ hello, heartbeat })) {
+        const parsed = JSON.parse(String(frame)) as {
+          type: string;
+          capabilities: string[];
+        };
+        expect(parsed.type).toBe(type);
+        expect(parsed.capabilities).toContain('files/grep/1');
+        expect(parsed.capabilities.includes('fg-shell/1')).toBe(allowShell);
+      }
+      expect(canUseRipgrepMock).toHaveBeenCalledWith(
+        true,
+        expect.any(AbortSignal),
+      );
+    } finally {
+      await close();
+    }
+
+    const poll = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ nodeId: 'node', requests: [] }));
+    const fallback = await gateway(false, poll, allowShell);
+    try {
+      fallback.ws.close();
+      await vi.waitFor(() => expect(poll).toHaveBeenCalled());
+      const body = JSON.parse(String(poll.mock.calls[0][1]?.body)) as {
+        capabilities: string[];
+      };
+      expect(body.capabilities).toContain('files/grep/1');
+      expect(body.capabilities.includes('fg-shell/1')).toBe(allowShell);
+    } finally {
+      await fallback.close();
+    }
+  },
+);
+
+it('omits files/grep/1 and stays online when ripgrep health probe throws', async () => {
+  canUseRipgrepMock.mockRejectedValue(new Error('rg spawn failed'));
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing port');
+  const logs: string[] = [];
+  const agent = new PersonalWorkerAgent({
+    config: {
+      version: 1,
+      serverUrl: `http://127.0.0.1:${address.port}`,
+      nodeId: 'node',
+      displayName: 'private',
+      deviceToken: 'secret',
+      allowShell: false,
+      allowedRoots: [process.cwd()],
+    },
+    clientVersion: 'test',
+    heartbeatIntervalMs: 500,
+    initialReconnectDelayMs: 5000,
+    onLog: (line) => logs.push(line),
+  });
+  const connected = once(server, 'connection');
+  const running = agent.start();
+  const [ws] = await connected;
+  try {
+    const [hello] = await once(ws, 'message');
+    const parsed = JSON.parse(String(hello)) as { capabilities: string[] };
+    expect(parsed.capabilities).toContain('files/1');
+    expect(parsed.capabilities).not.toContain('files/grep/1');
+    expect(
+      logs.some((line) => line.includes('Ripgrep health probe failed')),
+    ).toBe(true);
+  } finally {
+    await agent.stop();
+    await running;
+    ws.terminate();
+    server.close();
+  }
 });

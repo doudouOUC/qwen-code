@@ -9,6 +9,15 @@
 // stays model-correctable. Core's todo validation enforces list-level rules when
 // the Harness persists Session todos; this does not require a Runtime call.
 
+import {
+  checkHostedGlobPattern,
+  HOSTED_GLOB_TOO_COMPLEX,
+} from './hosted-glob-pattern.js';
+import {
+  InvalidWorkspaceRelativePathError,
+  normalizeWorkspaceRelativePath,
+} from './managed-workspace-binding.js';
+
 const TODO_STATUSES = new Set(['pending', 'in_progress', 'completed']);
 
 const TODO_ID_MAX_LENGTH = 500;
@@ -173,4 +182,114 @@ function isTodoId(value: unknown): boolean {
 
 function todoItemError(index: number, expected: string): string {
   return `Hosted todo_write requires item ${index} to have ${expected}. Correct the arguments and retry.`;
+}
+
+const HOSTED_GREP_ALLOWED_KEYS = new Set(['pattern', 'path', 'glob', 'limit']);
+const HOSTED_GREP_PATTERN_MAX_LENGTH = 1000;
+const HOSTED_GREP_GLOB_MAX_LENGTH = 256;
+const HOSTED_GREP_MAX_LIMIT = 500;
+const HOSTED_GREP_PATH_ERROR =
+  'Hosted grep_search path must be relative to the saved Session working directory. Absolute paths and ".." traversal are not allowed. Correct the arguments and retry.';
+const HOSTED_GREP_GLOB_ERROR =
+  'Hosted grep_search glob filter must be at most 256 characters, free of control characters, and relative to the saved Session working directory. Correct the arguments and retry.';
+
+export function checkHostedGrepInput(
+  args: Record<string, unknown>,
+  allowExtensionSource = false,
+): HostedToolInputCheck {
+  const input: Record<string, unknown> = { ...args };
+  const unsupported = Object.keys(args).find(
+    (key) =>
+      !HOSTED_GREP_ALLOWED_KEYS.has(key) &&
+      !(allowExtensionSource && key === 'extension_source'),
+  );
+  if (unsupported !== undefined)
+    return {
+      input,
+      error: `Hosted grep_search received unsupported argument ${JSON.stringify(unsupported)}. Correct the arguments and retry.`,
+    };
+  const pattern = args['pattern'];
+  if (
+    typeof pattern !== 'string' ||
+    pattern.length === 0 ||
+    pattern.length > HOSTED_GREP_PATTERN_MAX_LENGTH ||
+    pattern.includes('\0')
+  )
+    return {
+      input,
+      error: `Hosted grep_search requires a nonempty pattern of at most ${HOSTED_GREP_PATTERN_MAX_LENGTH} characters without NUL bytes. Correct the arguments and retry.`,
+    };
+  const rawPath = args['path'];
+  if (
+    rawPath === undefined ||
+    rawPath === null ||
+    (typeof rawPath === 'string' && rawPath.trim() === '')
+  ) {
+    delete input['path'];
+  } else if (typeof rawPath !== 'string') {
+    return { input, error: HOSTED_GREP_PATH_ERROR };
+  } else {
+    try {
+      const trimmed = rawPath.trim();
+      if (
+        allowExtensionSource &&
+        args['extension_source'] !== undefined &&
+        trimmed.startsWith('extension://')
+      ) {
+        input['path'] = trimmed;
+      } else {
+        const normalized = normalizeWorkspaceRelativePath(trimmed);
+        if (normalized === '~' || normalized.startsWith('~/')) {
+          return { input, error: HOSTED_GREP_PATH_ERROR };
+        }
+        input['path'] = normalized;
+      }
+    } catch (cause) {
+      if (!(cause instanceof InvalidWorkspaceRelativePathError)) throw cause;
+      return { input, error: HOSTED_GREP_PATH_ERROR };
+    }
+  }
+  const rawGlob = args['glob'];
+  if (
+    rawGlob === undefined ||
+    rawGlob === null ||
+    (typeof rawGlob === 'string' && rawGlob.trim() === '')
+  ) {
+    delete input['glob'];
+  } else if (typeof rawGlob !== 'string') {
+    return { input, error: HOSTED_GREP_GLOB_ERROR };
+  } else {
+    if (
+      rawGlob.length > HOSTED_GREP_GLOB_MAX_LENGTH ||
+      [...rawGlob].some((ch) => {
+        const code = ch.charCodeAt(0);
+        return code < 0x20 || code === 0x7f;
+      })
+    )
+      return { input, error: HOSTED_GREP_GLOB_ERROR };
+    for (const candidate of rawGlob.startsWith('!')
+      ? [rawGlob, rawGlob.replace(/^!+/, '')]
+      : [rawGlob]) {
+      if (!candidate) continue;
+      const check = checkHostedGlobPattern(candidate);
+      if (check === 'too-complex')
+        return { input, error: HOSTED_GLOB_TOO_COMPLEX };
+      if (check === 'escapes') return { input, error: HOSTED_GREP_GLOB_ERROR };
+    }
+  }
+  const limit = args['limit'];
+  if (limit === undefined || limit === null) {
+    delete input['limit'];
+  } else if (
+    typeof limit !== 'number' ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > HOSTED_GREP_MAX_LIMIT
+  ) {
+    return {
+      input,
+      error: `Hosted grep_search limit must be an integer from 1 to ${HOSTED_GREP_MAX_LIMIT}. Correct the arguments and retry.`,
+    };
+  }
+  return { input };
 }

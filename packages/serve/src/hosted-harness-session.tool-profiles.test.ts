@@ -88,6 +88,7 @@ describe('Hosted Harness no-tool session', () => {
         'edit',
         'web_fetch',
         'glob',
+        'grep_search',
         'get_worker_info',
         'ask_user_question',
       ]);
@@ -143,6 +144,7 @@ describe('Hosted Harness no-tool session', () => {
         'edit',
         'web_fetch',
         'glob',
+        'grep_search',
         'get_worker_info',
         'ask_user_question',
       ]);
@@ -227,6 +229,7 @@ describe('Hosted Harness no-tool session', () => {
       'web_fetch',
       'run_shell_command',
       'glob',
+      'grep_search',
       'todo_write',
       'get_worker_info',
       // H4b: a Shell-laned root Session advertises its Agent tool,
@@ -296,6 +299,7 @@ describe('Hosted Harness no-tool session', () => {
       'web_fetch',
       'run_shell_command',
       'glob',
+      'grep_search',
       'todo_write',
       'get_worker_info',
       // H4b: a Shell-laned root Session advertises its Agent tool,
@@ -724,6 +728,7 @@ describe('Hosted Harness no-tool session', () => {
                 'web_fetch',
                 ...(profile.includes('shell') ? ['run_shell_command'] : []),
                 'glob',
+                'grep_search',
                 ...(profile.includes('shell') ? ['todo_write'] : []),
                 'get_worker_info',
               ],
@@ -1021,7 +1026,7 @@ describe('Hosted Harness no-tool session', () => {
     expect(created.status).toBe(200);
     const clientId = created.body.clientId as string;
     expect(await declaredDuring(server, clientId)).toEqual({
-      tools: ['read_file', 'glob'],
+      tools: ['read_file', 'glob', 'grep_search'],
       isolation: undefined,
     });
     await headers(supertest(server).delete(`/session/${SESSION_ID}`)).set(

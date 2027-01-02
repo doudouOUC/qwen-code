@@ -979,6 +979,7 @@ describe('Hosted Harness Runtime turn takeover', () => {
         'edit',
         'web_fetch',
         'glob',
+        'grep_search',
         'get_worker_info',
         'ask_user_question',
       ]);

@@ -36,7 +36,9 @@ export function extensionToolDeclaration(
 ): FunctionDeclaration {
   if (
     !config?.packages.length ||
-    !['read_file', 'glob', 'run_shell_command'].includes(tool.name ?? '')
+    !['read_file', 'glob', 'grep_search', 'run_shell_command'].includes(
+      tool.name ?? '',
+    )
   )
     return tool;
   const schema = structuredClone(tool.parametersJsonSchema) as {
@@ -76,7 +78,7 @@ export function extensionToolInput(
   if (source === undefined && context === undefined) return ordinary;
   const shell = toolName === 'run_shell_command';
   if (
-    (!shell && !['read_file', 'glob'].includes(toolName)) ||
+    (!shell && !['read_file', 'glob', 'grep_search'].includes(toolName)) ||
     (shell ? source !== undefined : context !== undefined) ||
     !config
   )
@@ -102,7 +104,9 @@ export function extensionToolInput(
       'The extension package is not selected in this Session configuration.',
     );
   if (!shell) {
-    for (const field of ['file_path', 'path', 'pattern']) {
+    const fields =
+      toolName === 'grep_search' ? ['path'] : ['file_path', 'path', 'pattern'];
+    for (const field of fields) {
       const value = ordinary[field];
       if (typeof value !== 'string' || !value.startsWith('extension://'))
         continue;

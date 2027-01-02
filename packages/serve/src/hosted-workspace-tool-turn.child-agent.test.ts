@@ -926,7 +926,7 @@ it('declares only the read tools on the read profile, whatever the turn has', as
     (await reader.declarations(new AbortController().signal)).map(
       (tool) => tool.name,
     ),
-  ).toEqual(['read_file', 'glob']);
+  ).toEqual(['read_file', 'glob', 'grep_search']);
   await expect(
     executeAgent(reader, call({ description: 'audit', prompt: 'review' })),
   ).rejects.toThrow('Hosted Workspace profile refused a tool call.');

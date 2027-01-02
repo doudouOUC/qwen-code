@@ -2,7 +2,7 @@
 
 [English](external-workspace-grep-search.md) | [简体中文](external-workspace-grep-search.zh-CN.md)
 
-- **状态**：Proposed（待评审）
+- **状态**：Implemented（切片 1–3 已实现；切片 1 #23657，切片 2 #23656）
 - **基线提交**：`4945a222710`
 
 ## 1. 背景与实证基线
@@ -369,11 +369,11 @@ HTTP 409
 
 为确保每个 PR 规模小、关注点单一、可独立验证，并严格满足 `AGENTS.md` 对 `packages/core/src/**` 与跨包改动的 Core Infrastructure Triage Gate 要求，将实施拆为 **3 个顺序切片**：
 
-| 切片                 | 范围                                                                                                                                                                            | 涉及包                                                                                                                     | 预估生产代码行数                      | 可独立合入且无副作用？                                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| **切片 1（已实现）** | `RipGrepTool` `containmentRoot` 与有界 `runRipgrep` + Worker 执行器注册、安全围栏（`managed-runtime-grep-guard.ts`）、兄弟目录排除、路径脱敏与单测                              | `packages/core`、`packages/serve`（仅 Worker 侧）                                                                          | 目标约 180–280 行（实际值见 PR 记录） | **是。** 控制面与 Harness 尚未准入/声明 `grep_search`，线上行为零变化。                                         |
-| **切片 2**           | Java Broker 与控制面白名单、只读并发派发、生命周期校验、`ExternalStorageRegistration.grepSupported`、`/runtimes:capabilities`、fail-closed 传输守卫及 Java 单测/HTTP/持久化测试 | `packages/managed-agent-server`（`contracts`、`persistence`、`runtime-broker`、`control-plane`、`server`、`verification`） | 约 140–200 行 Java                    | **是。** 完全兼容旧网关/旧 Worker/旧 Harness（`grepSupported` 默认 `false`），且满足先于切片 3 上线的顺序约束。 |
-| **切片 3**           | `worker-gateway` 能力同步 + Personal Worker `files/grep/1` 探测与宣告 + Hosted Harness 声明、校验、审批预放行、恢复、64 KiB 截断与全链集成测试                                  | `packages/worker-gateway`、`packages/cli`、`packages/serve`（仅 Harness 侧）                                               | 约 160–220 行 TS                      | **是**（依赖切片 1 与切片 2）。端到端激活 `external-files/1` 与 `external-shell/1` 的原生 `grep_search`。       |
+| 切片                         | 范围                                                                                                                                                                            | 涉及包                                                                                                                     | 预估生产代码行数                      | 可独立合入且无副作用？                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **切片 1（已实现，#23657）** | `RipGrepTool` `containmentRoot` 与有界 `runRipgrep` + Worker 执行器注册、安全围栏（`managed-runtime-grep-guard.ts`）、兄弟目录排除、路径脱敏与单测                              | `packages/core`、`packages/serve`（仅 Worker 侧）                                                                          | 目标约 180–280 行（实际值见 PR 记录） | **是。** 控制面与 Harness 尚未准入/声明 `grep_search`，线上行为零变化。                                         |
+| **切片 2（已实现，#23656）** | Java Broker 与控制面白名单、只读并发派发、生命周期校验、`ExternalStorageRegistration.grepSupported`、`/runtimes:capabilities`、fail-closed 传输守卫及 Java 单测/HTTP/持久化测试 | `packages/managed-agent-server`（`contracts`、`persistence`、`runtime-broker`、`control-plane`、`server`、`verification`） | 约 140–200 行 Java                    | **是。** 完全兼容旧网关/旧 Worker/旧 Harness（`grepSupported` 默认 `false`），且满足先于切片 3 上线的顺序约束。 |
+| **切片 3（已实现）**         | `worker-gateway` 能力同步 + Personal Worker `files/grep/1` 探测与宣告 + Hosted Harness 声明、校验、审批预放行、恢复、64 KiB 截断与全链集成测试                                  | `packages/worker-gateway`、`packages/cli`、`packages/serve`（仅 Harness 侧）                                               | 约 160–220 行 TS                      | **是**（依赖切片 1 与切片 2）。端到端激活 `external-files/1` 与 `external-shell/1` 的原生 `grep_search`。       |
 
 _（后续阶段——不在 DW2 范围内）_：**本地托管工作区开启** —— 单独小 PR，为本地搜索/只读 Profile 开放 `HOSTED_GREP_TOOL`，并同步补齐 Plan Mode 只读集（`hosted-plan-mode.ts:41`、`hosted-workspace-tool-turn.ts:821`）、扩展资产路由（`hosted-extension-tool-context.ts:39`、`managed-extension-context-setup.ts:591`）、子代理启动固定（`hosted-workspace-tool-turn.ts:8554`、`ManagedExtensionAgentLaunch.java:335`）与 prompt-surface 快照。
 

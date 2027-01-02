@@ -33,6 +33,7 @@ export const HOSTED_BROKER_METHODS = [
 export interface HostedBrokerMock {
   capabilityDigest: string;
   backgroundWork?: boolean;
+  grepSupported?: boolean;
   toolMeasurements: Mock;
   releaseToolMeasurements: Mock;
   fileHistory: Mock;
@@ -71,6 +72,9 @@ export async function mockHostedWorkspaceBroker(
       readonly runtimeSessionId = 'prompt';
       readonly capabilityDigest = broker.capabilityDigest;
       readonly backgroundWork = broker.backgroundWork;
+      get grepSupported(): boolean {
+        return broker.grepSupported === true;
+      }
       claim?: string;
       mountClaim = () => this.claim;
       toolMeasurements = broker.toolMeasurements;
@@ -80,6 +84,10 @@ export async function mockHostedWorkspaceBroker(
       readWorkspaceContext = broker.readWorkspaceContext;
       warm = broker.warm;
       resolveCapabilities = broker.resolveCapabilities;
+      resolveExternalGrepSupported = async (signal?: AbortSignal) => {
+        await broker.resolveCapabilities({ refresh: true, signal });
+        return broker.grepSupported === true;
+      };
       acquire = (...args: unknown[]) => {
         this.claim = `claim-${broker.acquire.mock.calls.length + 1}`;
         return broker.acquire(...args);

@@ -332,7 +332,7 @@ public final class ManagedExtensionAgentLaunch {
     }
 
     private static boolean profileTool(String profile, String name) {
-        if (Set.of("read_file", "glob", "skill").contains(name)) {
+        if (Set.of("read_file", "glob", "grep_search", "skill").contains(name)) {
             return true;
         }
         if (WorkspaceToolProfiles.READ.equals(profile)) {

@@ -180,7 +180,7 @@ describe('Hosted tool approval settings', () => {
       false,
     );
     for (const mode of ['default', 'auto-edit'] as const)
-      for (const tool of ['read_file', 'glob'])
+      for (const tool of ['read_file', 'glob', 'grep_search'])
         expect(
           hostedApprovalAsks(
             { mode, timeoutMs: 1_000 },
@@ -188,6 +188,13 @@ describe('Hosted tool approval settings', () => {
             isHostedWorkspaceGlobProfile(profile),
           ),
         ).toBe(false);
+    expect(
+      hostedApprovalAsks(
+        { mode: 'default', timeoutMs: 1_000 },
+        'grep_search',
+        false,
+      ),
+    ).toBe(true);
     expect(isHostedWorkspaceSearchProfile(profile)).toBe(false);
   });
 

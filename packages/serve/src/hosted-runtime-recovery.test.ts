@@ -3272,6 +3272,7 @@ describe('recoverHostedRuntimeTurn', () => {
     { toolName: 'read_file', resident: false },
     { toolName: 'read_file', resident: true },
     { toolName: 'glob', resident: false },
+    { toolName: 'grep_search', resident: false },
   ])(
     'bounds an oversized recovered $toolName output without replaying it again (resident=$resident)',
     async ({ toolName, resident }) => {
@@ -3360,12 +3361,16 @@ describe('recoverHostedRuntimeTurn', () => {
         expect(
           JSON.parse(outcome.toString('utf8')).functionResponse.response,
         ).toEqual(response);
-        if (toolName === 'glob') {
+        if (toolName === 'glob' || toolName === 'grep_search') {
           expect(response?.['outputTruncated']).toBe(true);
           expect(response?.['outputOmitted']).toBeUndefined();
           expect(response?.['output']).toContain(paths[0]);
           expect(response?.['output']).not.toContain(paths.at(-1));
-          expect(response?.['output']).toContain('Narrow the pattern or path.');
+          expect(response?.['output']).toContain(
+            toolName === 'grep_search'
+              ? 'Narrow the pattern, path, glob or limit.'
+              : 'Narrow the pattern or path.',
+          );
         } else {
           expect(response?.['outputOmitted']).toBe(true);
           expect(response?.['outputTruncated']).toBeUndefined();

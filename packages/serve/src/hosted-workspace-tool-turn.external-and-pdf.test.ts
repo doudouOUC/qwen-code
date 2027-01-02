@@ -82,7 +82,14 @@ const { createTurn, actionIds, requested, toolInputOf } =
     messageFitsInline,
   );
 
-it.each(['web_fetch', 'run_shell_command', 'glob', 'todo_write', 'skill'])(
+it.each([
+  'web_fetch',
+  'run_shell_command',
+  'glob',
+  'grep_search',
+  'todo_write',
+  'skill',
+])(
   'records a resident %s refusal before acquiring or preparing any work',
   async (name) => {
     broker.capabilityDigest = RESIDENT_WORKSPACE_CAPABILITY_DIGEST;
@@ -137,6 +144,7 @@ it('offers glob under the unified Shell, file-search and read profiles', async (
   await expect(advertised('hosted-workspace-files/1')).resolves.toEqual([
     ...file,
     'glob',
+    'grep_search',
     'get_worker_info',
   ]);
   await expect(
@@ -145,34 +153,36 @@ it('offers glob under the unified Shell, file-search and read profiles', async (
   await expect(advertised('hosted-workspace-shell/1', true)).resolves.toEqual([
     ...shellTools,
     'glob',
+    'grep_search',
     'todo_write',
     'get_worker_info',
   ]);
   await expect(advertised('hosted-workspace-files/2')).resolves.toEqual([
     ...file,
     'glob',
+    'grep_search',
     'get_worker_info',
   ]);
   await expect(
     advertised('hosted-workspace-team-lead/1', true),
   ).resolves.toEqual([...shellTools, 'get_worker_info']);
-  // #13753 I3: the read profile declares its two read tools, whatever
+  // #13753 I3: the read profile declares its read tools, whatever
   // lane the Session has.
   await expect(advertised('hosted-workspace-read/1')).resolves.toEqual([
     'read_file',
     'glob',
+    'grep_search',
   ]);
   await expect(advertised('hosted-workspace-read/1', true)).resolves.toEqual([
     'read_file',
     'glob',
+    'grep_search',
   ]);
 });
 
 it.each([
   'hosted-workspace-external-files/1',
   'hosted-workspace-external-shell/1',
-  'hosted-workspace-files/4',
-  'hosted-workspace-shell/4',
 ])('keeps grep_search closed despite glob on %s', async (profile) => {
   turn = new HostedWorkspaceToolTurn(
     { baseUrl: 'http://127.0.0.1:1', token: 'test' },
@@ -183,9 +193,7 @@ it.each([
     messageFitsInline,
     profile === 'hosted-workspace-external-shell/1'
       ? { owner: {} as HttpToolPublicationOwner, captureBytes: 4096 }
-      : profile === 'hosted-workspace-shell/4'
-        ? { resources: session.resources, assertWritable: async () => {} }
-        : undefined,
+      : undefined,
     undefined,
     undefined,
     { profile },

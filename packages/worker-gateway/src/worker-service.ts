@@ -161,7 +161,13 @@ export class WorkerService {
   readonly #now: () => number;
   readonly #resources = new Map<string, WorkerResourceSnapshot>();
   readonly #revocationListeners = new Set<RevocationListener>();
-  readonly #syncedNodeShellCapability = new Map<string, boolean>();
+  readonly #syncedNodeCapabilities = new Map<
+    string,
+    {
+      readonly foregroundShellSupported: boolean;
+      readonly grepSupported: boolean;
+    }
+  >();
   readonly #activeNodeCapabilitySync = new Map<string, Promise<boolean>>();
   readonly #bindingsChanged = new Set<string>();
 
@@ -735,11 +741,12 @@ export class WorkerService {
   }
 
   /**
-   * Reconciles Java external storage `foregroundShellSupported` for all
-   * bound workspaces on a node to match its latest reported `fg-shell/1`
-   * capability. Uses a bounded single-flight runner + per-node dirty flag so
-   * burst heartbeats coalesce and shutdown after `store.close()` never emits
-   * an unhandled rejection. Driven by recordHeartbeat and bind confirmation.
+   * Reconciles Java external storage `foregroundShellSupported` and
+   * `grepSupported` for all bound workspaces on a node to match its latest
+   * reported `fg-shell/1` and `files/grep/1` capabilities. Uses a bounded
+   * single-flight runner + per-node dirty flag so burst heartbeats coalesce
+   * and shutdown after `store.close()` never emits an unhandled rejection.
+   * Driven by recordHeartbeat and bind confirmation.
    */
   #scheduleNodeShellCapabilitySync(
     tenantId: string,
@@ -757,14 +764,25 @@ export class WorkerService {
         for (;;) {
           const node = this.#store.findNodeById(tenantId, nodeId);
           if (!node || node.status === 'REVOKED') {
-            this.#syncedNodeShellCapability.delete(key);
+            this.#syncedNodeCapabilities.delete(key);
             return false;
           }
-          const desired = node.capabilities.includes('fg-shell/1');
-          if (this.#syncedNodeShellCapability.get(key) === desired) return true;
+          const desired = {
+            foregroundShellSupported: node.capabilities.includes('fg-shell/1'),
+            grepSupported: node.capabilities.includes('files/grep/1'),
+          };
+          const synced = this.#syncedNodeCapabilities.get(key);
+          if (
+            synced &&
+            synced.foregroundShellSupported ===
+              desired.foregroundShellSupported &&
+            synced.grepSupported === desired.grepSupported
+          ) {
+            return true;
+          }
 
           this.#bindingsChanged.delete(key);
-          this.#syncedNodeShellCapability.delete(key);
+          this.#syncedNodeCapabilities.delete(key);
           let missing = false;
           let failed = false;
           for (const ws of this.#store.listWorkspacesByNode(tenantId, nodeId)) {
@@ -773,7 +791,8 @@ export class WorkerService {
                 tenantId,
                 providerId: this.#providerId,
                 tenantWorkspaceId: ws.workspaceId,
-                foregroundShellSupported: desired,
+                foregroundShellSupported: desired.foregroundShellSupported,
+                grepSupported: desired.grepSupported,
                 requestId: newRequestId(),
               });
             } catch (error) {
@@ -790,16 +809,19 @@ export class WorkerService {
           if (!latest || latest.status === 'REVOKED' || failed) return false;
           if (
             this.#bindingsChanged.has(key) ||
-            latest.capabilities.includes('fg-shell/1') !== desired
+            latest.capabilities.includes('fg-shell/1') !==
+              desired.foregroundShellSupported ||
+            latest.capabilities.includes('files/grep/1') !==
+              desired.grepSupported
           ) {
             continue;
           }
-          if (!missing) this.#syncedNodeShellCapability.set(key, desired);
+          if (!missing) this.#syncedNodeCapabilities.set(key, desired);
           return true;
         }
       } catch {
         // Store may already be closed during gateway shutdown.
-        this.#syncedNodeShellCapability.delete(key);
+        this.#syncedNodeCapabilities.delete(key);
         return false;
       } finally {
         this.#bindingsChanged.delete(key);
@@ -1602,7 +1624,7 @@ export class WorkerService {
     });
     if (concurrent) return this.#confirmWorkspaceBinding(concurrent);
     const key = `${params.tenantId}\0${node.nodeId}`;
-    this.#syncedNodeShellCapability.delete(key);
+    this.#syncedNodeCapabilities.delete(key);
     if (this.#activeNodeCapabilitySync.has(key)) this.#bindingsChanged.add(key);
     return this.#confirmWorkspaceBinding(record);
   }
@@ -1636,12 +1658,13 @@ export class WorkerService {
   ): PersonalWorkspaceRecord {
     if (this.#javaClient?.updateExternalStorageCapabilities) return workspace;
     const node = this.#store.findNodeById(workspace.tenantId, workspace.nodeId);
+    const activeOwner =
+      node?.actorId === workspace.actorId && node.status === 'ACTIVE';
     return {
       ...workspace,
       foregroundShellSupported:
-        node?.actorId === workspace.actorId &&
-        node.status === 'ACTIVE' &&
-        node.capabilities.includes('fg-shell/1'),
+        activeOwner && node.capabilities.includes('fg-shell/1'),
+      grepSupported: activeOwner && node.capabilities.includes('files/grep/1'),
     };
   }
 

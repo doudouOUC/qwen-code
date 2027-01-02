@@ -588,7 +588,11 @@ export function setupManagedExtensionContext(
     if (!active()) {
       return refused();
     }
-    if (invocation.toolName === 'read_file' || invocation.toolName === 'glob') {
+    if (
+      invocation.toolName === 'read_file' ||
+      invocation.toolName === 'glob' ||
+      invocation.toolName === 'grep_search'
+    ) {
       const assetKey = runtimeSessionKey(
         boot.runtimeInstanceId,
         logicalId + '/' + pin.extensionId,

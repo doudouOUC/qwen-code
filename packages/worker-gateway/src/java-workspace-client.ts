@@ -40,6 +40,7 @@ export interface UpdateExternalStorageCapabilitiesInput {
   readonly providerId: string;
   readonly tenantWorkspaceId: string;
   readonly foregroundShellSupported: boolean;
+  readonly grepSupported?: boolean;
   readonly requestId: string;
 }
 
@@ -157,6 +158,9 @@ export class HttpJavaWorkspaceClient
       providerId: input.providerId,
       tenantWorkspaceId: input.tenantWorkspaceId,
       foregroundShellSupported: input.foregroundShellSupported,
+      ...(input.grepSupported !== undefined
+        ? { grepSupported: input.grepSupported }
+        : {}),
       requestId: input.requestId,
     };
     return this.#postJson(

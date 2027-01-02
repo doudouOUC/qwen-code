@@ -732,6 +732,14 @@ describe('Managed context worker boot', () => {
       const globBody = JSON.stringify(await globbed.json());
       expect(globBody).toContain('resource.txt');
       expect(globBody).not.toContain('workspace-only.txt');
+      const grepped = await call('extension-grep', 'grep_search', {
+        pattern: 'private package resource',
+        extension_source: selector,
+      });
+      expect(grepped.status).toBe(200);
+      const grepBody = JSON.stringify(await grepped.json());
+      expect(grepBody).toContain('resource.txt');
+      expect(grepBody).not.toContain('workspace-only.txt');
       const writeAttempt = await post(origin, EXECUTE, {
         ...shell('550e8400-e29b-41d4-a716-446655440101', 'extension-write', ''),
         toolName: 'write_file',

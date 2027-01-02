@@ -9,6 +9,7 @@ import { constants as fsConstants, promises as fs } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { canUseRipgrep } from '@qwen-code/qwen-code-core/utils/ripgrepUtils.js';
 import { delay } from '@qwen-code/qwen-code-core/utils/retry.js';
 import {
   parseManagedContextBoot,
@@ -384,6 +385,7 @@ export class PersonalWorkerAgent {
     ReturnType<typeof setTimeout>
   >();
   #stopped = false;
+  #grepSupported = false;
   #internalAbort: AbortController | undefined;
   #runtimesDrainedWaiter: (() => void) | undefined;
 
@@ -424,12 +426,33 @@ export class PersonalWorkerAgent {
     return server.protocol === 'https:' || isLoopbackHost(server.hostname);
   }
 
+  async #probeRipgrep(signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return false;
+    try {
+      const supported = await canUseRipgrep(true, signal);
+      if (!supported && !signal.aborted) {
+        this.#onLog(
+          'Ripgrep health probe failed; omitting files/grep/1 from worker capabilities.',
+        );
+      }
+      return supported;
+    } catch (error) {
+      if (!signal.aborted) {
+        this.#onLog(
+          `Ripgrep health probe failed (${error instanceof Error ? error.message : 'unknown'}); omitting files/grep/1 from worker capabilities.`,
+        );
+      }
+      return false;
+    }
+  }
+
   capabilities(): string[] {
     return [
       'files/1',
       'files/list-dir/1',
       'workspace/git/1',
       'workspace/worktree/1',
+      ...(this.#grepSupported ? ['files/grep/1'] : []),
       ...(this.#canPreviewFiles() ? ['workspace/files/1'] : []),
       ...(this.#config.allowShell ? ['fg-shell/1', 'terminal/1'] : []),
     ];
@@ -437,6 +460,7 @@ export class PersonalWorkerAgent {
 
   async start(externalSignal?: AbortSignal): Promise<void> {
     this.#stopped = false;
+    this.#grepSupported = false;
     const controller = new AbortController();
     this.#internalAbort = controller;
     const onExternalAbort = () => controller.abort();
@@ -474,6 +498,10 @@ export class PersonalWorkerAgent {
     let reconnectDelayMs = this.#initialReconnectDelayMs;
 
     try {
+      this.#grepSupported = await this.#probeRipgrep(controller.signal);
+      if (controller.signal.aborted) {
+        return;
+      }
       while (!controller.signal.aborted) {
         if (!useLongPoll || Date.now() >= nextWsRetryAt) {
           useLongPoll = false;

@@ -110,6 +110,44 @@ export const HOSTED_GLOB_TOOL: FunctionDeclaration = {
   },
 };
 
+export const HOSTED_GREP_TOOL: FunctionDeclaration = {
+  name: 'grep_search',
+  description:
+    'Search file contents in the remote Workspace using a regular expression (ripgrep syntax). Returns workspace-relative file paths, 1-based line numbers, and matching lines. Case-insensitive by default; respects .gitignore and .qwenignore.',
+  parametersJsonSchema: {
+    type: 'object',
+    properties: {
+      pattern: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 1000,
+        description:
+          'Regular expression pattern to search for in file contents.',
+      },
+      path: {
+        type: 'string',
+        description:
+          'File or directory to search, relative to the saved Session working directory. Omit to search the whole working directory.',
+      },
+      glob: {
+        type: 'string',
+        maxLength: 256,
+        description:
+          'Optional glob filter for files (for example "*.ts", "*.{ts,tsx}", or "!*.min.js").',
+      },
+      limit: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 500,
+        description:
+          'Optional maximum number of matching lines to return (default 200, max 500).',
+      },
+    },
+    required: ['pattern'],
+    additionalProperties: false,
+  },
+};
+
 export const HOSTED_TODO_WRITE_TOOL: FunctionDeclaration = {
   name: 'todo_write',
   description:

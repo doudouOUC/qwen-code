@@ -300,7 +300,7 @@ it.each(['hosted-workspace-files/1', 'hosted-workspace-shell/1'])(
       (await turn.declarations(new AbortController().signal)).map(
         (tool) => tool.name,
       ),
-    ).toEqual(['read_file', 'glob', 'exit_plan_mode']);
+    ).toEqual(['read_file', 'glob', 'grep_search', 'exit_plan_mode']);
     const call = {
       ...calls[0],
       name:

@@ -83,10 +83,14 @@ import {
   hostedTodoInstructions,
   writeHostedTodos,
 } from './hosted-todo-session.js';
-import { checkHostedTodoWriteInput } from './hosted-workspace-tool-input.js';
+import {
+  checkHostedGrepInput,
+  checkHostedTodoWriteInput,
+} from './hosted-workspace-tool-input.js';
 import * as worker from './hosted-worker-info.js';
 import {
   HOSTED_GLOB_TOOL,
+  HOSTED_GREP_TOOL,
   HOSTED_TODO_WRITE_TOOL,
   HOSTED_WEB_FETCH_TOOL,
   HOSTED_WORKSPACE_EXTERNAL_SHELL_TOOLS,
@@ -798,6 +802,7 @@ export const HOSTED_WORKSPACE_READ_TOOLS: FunctionDeclaration[] = [
       "Read a file in this read-only snapshot of the parent's Workspace, taken when this child started. Files cannot be changed and commands cannot run here.",
   },
   HOSTED_GLOB_TOOL,
+  HOSTED_GREP_TOOL,
 ];
 
 // Native tools whose Action carries the captured input, so the approval card
@@ -841,6 +846,7 @@ export const HOSTED_INPUT_PREVIEW_TOOLS: readonly string[] = [
 const HOSTED_PLAN_MODE_READS: ReadonlySet<string> = new Set([
   'read_file',
   'glob',
+  'grep_search',
   'skill',
   'task_list',
   'send_message',
@@ -851,7 +857,7 @@ const HOSTED_PLAN_MODE_READS: ReadonlySet<string> = new Set([
  * (decision 5): it says the run may only read and never names it.
  */
 function hostedPlanModeRefusal(): string {
-  return `This run is in plan mode until the leader approves its plan: only read_file, glob, static skill loading, task_list${teamPlanAdmissionsEnabled() ? ', exit_plan_mode' : ''} and send_message to the leader are admitted. The decision arrives as your next instruction.`;
+  return `This run is in plan mode until the leader approves its plan: only read_file, glob, grep_search, static skill loading, task_list${teamPlanAdmissionsEnabled() ? ', exit_plan_mode' : ''} and send_message to the leader are admitted. The decision arrives as your next instruction.`;
 }
 
 export const HOSTED_MEMBER_PLAN_TOOL: FunctionDeclaration = {
@@ -1806,6 +1812,7 @@ export class HostedWorkspaceToolTurn {
    * this turn must not start its own observation loop. */
   private workerOwnsObservation = false;
   private advertised?: FunctionDeclaration[];
+  private externalGrepSupported?: boolean;
   private readonly publication?: {
     owner: HttpToolPublicationOwner;
     captureBytes: number;
@@ -2534,22 +2541,23 @@ export class HostedWorkspaceToolTurn {
       this.questionChild = await this.questionWaitAdmitted();
       if (this.questionChild) await waitForTurn(this.warmed, signal);
     }
-    if (this.profile === HOSTED_WORKSPACE_EXTERNAL_FILES_PROFILE) {
+    if (
+      this.profile === HOSTED_WORKSPACE_EXTERNAL_FILES_PROFILE ||
+      isHostedWorkspaceExternalShellProfile(this.profile)
+    ) {
+      const grep =
+        this.externalGrepSupported ??
+        (this.externalGrepSupported = await waitForTurn(
+          this.broker.resolveExternalGrepSupported(signal),
+          signal,
+        ));
+      const baseTools = isHostedWorkspaceExternalShellProfile(this.profile)
+        ? HOSTED_WORKSPACE_EXTERNAL_SHELL_TOOLS
+        : HOSTED_WORKSPACE_FILE_TOOLS;
       const skill = this.skills?.declaration();
       this.advertised = [
         ...hostedWorkspaceDeclarations(
-          [...HOSTED_WORKSPACE_FILE_TOOLS, HOSTED_GLOB_TOOL],
-          !this.fileBackupsEnabled,
-        ),
-        ...(skill ? [skill] : []),
-      ];
-      return this.advertised;
-    }
-    if (isHostedWorkspaceExternalShellProfile(this.profile)) {
-      const skill = this.skills?.declaration();
-      this.advertised = [
-        ...hostedWorkspaceDeclarations(
-          [...HOSTED_WORKSPACE_EXTERNAL_SHELL_TOOLS, HOSTED_GLOB_TOOL],
+          [...baseTools, HOSTED_GLOB_TOOL, ...(grep ? [HOSTED_GREP_TOOL] : [])],
           !this.fileBackupsEnabled,
         ),
         ...(skill ? [skill] : []),
@@ -2635,7 +2643,7 @@ export class HostedWorkspaceToolTurn {
         ...(this.publication || this.shell
           ? HOSTED_WORKSPACE_SHELL_TOOLS
           : [...HOSTED_WORKSPACE_FILE_TOOLS, HOSTED_WEB_FETCH_TOOL]),
-        ...(search ? [HOSTED_GLOB_TOOL] : []),
+        ...(search ? [HOSTED_GLOB_TOOL, HOSTED_GREP_TOOL] : []),
         ...(todoTool ? [HOSTED_TODO_WRITE_TOOL] : []),
         ...(recordArtifactTool ? [HOSTED_RECORD_ARTIFACT_TOOL] : []),
         ...(loopTool ? [HOSTED_LOOP_WAKEUP_TOOL] : []),
@@ -3208,6 +3216,7 @@ export class HostedWorkspaceToolTurn {
                 'write_file',
                 'edit',
                 'glob',
+                'grep_search',
                 ...(this.profile === HOSTED_WORKSPACE_EXTERNAL_FILES_PROFILE
                   ? []
                   : ['web_fetch']),
@@ -3218,6 +3227,7 @@ export class HostedWorkspaceToolTurn {
               [
                 'read_file',
                 'glob',
+                'grep_search',
                 ...(isHostedWorkspaceReadProfile(this.profile) ||
                 this.profile === HOSTED_WORKSPACE_EXTERNAL_FILES_PROFILE
                   ? []
@@ -4542,6 +4552,7 @@ export class HostedWorkspaceToolTurn {
               'write_file',
               'edit',
               'glob',
+              'grep_search',
               'todo_write',
               ...(this.declaresRecordArtifactTool() ? ['record_artifact'] : []),
               'web_fetch',
@@ -5068,6 +5079,13 @@ export class HostedWorkspaceToolTurn {
               }
             }
           }
+        } else if (call.name === 'grep_search') {
+          const check = checkHostedGrepInput(
+            call.args,
+            Boolean(this.extensionConfig?.packages.length),
+          );
+          input = check.input;
+          if (check.error) validationError = check.error;
         } else if (this.memory && isHostedMemoryTool(call.name)) {
           input = { ...call.args };
           validationError = hostedMemoryInputError(call.name, input);
@@ -8640,6 +8658,7 @@ export class HostedWorkspaceToolTurn {
         (name) =>
           (HOSTED_WORKSPACE_SHELL_TOOLS.some((tool) => tool.name === name) ||
             name === 'glob' ||
+            name === 'grep_search' ||
             name === 'skill' ||
             name === 'todo_write' ||
             (!this.externalPackageChildren &&

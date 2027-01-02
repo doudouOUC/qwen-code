@@ -79,6 +79,7 @@ const NATIVE_TOOLS = new Set([
   'write_file',
   'edit',
   'glob',
+  'grep_search',
   'todo_write',
   'record_artifact',
   'web_fetch',

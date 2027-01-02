@@ -111,6 +111,7 @@ import {
   truncateHostedGlobResponse,
   type HostedShellTurnOptions,
 } from './hosted-workspace-tool-turn.js';
+import { hostedSearchTruncationHint } from './hosted-workspace-tool-turn-parallel.js';
 import { parseTeamState } from '@qwen-code/qwen-code-core/managed-runtime/managed-team-record.js';
 import {
   HostedChildChains,
@@ -464,8 +465,12 @@ async function settledToolRecord(
   let outcome = outcomeBytes(item, record.message.parts);
   if (!fits(record.message.parts, outcome)) {
     const truncated =
-      item.toolName === 'glob' &&
-      truncateHostedGlobResponse(record.message.parts, fits);
+      (item.toolName === 'glob' || item.toolName === 'grep_search') &&
+      truncateHostedGlobResponse(
+        record.message.parts,
+        fits,
+        hostedSearchTruncationHint(item.toolName),
+      );
     if (truncated) {
       record.message.parts = truncated;
     } else {

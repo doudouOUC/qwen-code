@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  checkHostedGrepInput,
   checkHostedTodoWriteInput,
   HOSTED_TODO_CONTENT_MAX_CHARS,
   HOSTED_TODO_MAX_DEPENDENCIES,
@@ -195,5 +196,144 @@ describe('checkHostedTodoWriteInput', () => {
       ],
     });
     expect(check.error).toContain('item 2');
+  });
+});
+
+describe('checkHostedGrepInput', () => {
+  it('accepts valid pattern, relative path, glob filters, and limit', () => {
+    const check = checkHostedGrepInput({
+      pattern: 'foo\\s+bar',
+      path: ' src/utils ',
+      glob: '!*.test.ts',
+      limit: 50,
+    });
+    expect(check.error).toBeUndefined();
+    expect(check.input).toEqual({
+      pattern: 'foo\\s+bar',
+      path: 'src/utils',
+      glob: '!*.test.ts',
+      limit: 50,
+    });
+  });
+
+  it('omits blank or null optional fields so sibling calls are not poisoned', () => {
+    const check = checkHostedGrepInput({
+      pattern: 'needle',
+      path: '   ',
+      glob: null,
+      limit: null,
+    });
+    expect(check.error).toBeUndefined();
+    expect(check.input).toEqual({ pattern: 'needle' });
+  });
+
+  it('allows extension_source and extension:// path only when extension packages are active', () => {
+    const args = {
+      pattern: 'needle',
+      path: ' extension://one/references ',
+      extension_source: {
+        extensionId: 'one',
+        packageRevision: 1,
+        packageDigest: 'a'.repeat(64),
+      },
+    };
+    const disabled = checkHostedGrepInput(args, false);
+    expect(disabled.error).toContain('unsupported argument "extension_source"');
+    const enabled = checkHostedGrepInput(args, true);
+    expect(enabled.error).toBeUndefined();
+    expect(enabled.input).toMatchObject({
+      pattern: 'needle',
+      path: 'extension://one/references',
+    });
+  });
+
+  const refusals: Array<[string, Record<string, unknown>, string]> = [
+    ['missing pattern', {}, 'nonempty pattern'],
+    ['empty pattern', { pattern: '' }, 'nonempty pattern'],
+    ['overlong pattern', { pattern: 'a'.repeat(1001) }, 'at most 1000'],
+    ['NUL byte in pattern', { pattern: 'foo\0bar' }, 'without NUL'],
+    [
+      'unsupported argument',
+      { pattern: 'x', follow: true },
+      'unsupported argument "follow"',
+    ],
+    [
+      'parent traversal path',
+      { pattern: 'x', path: '../outside' },
+      'relative to the saved Session',
+    ],
+    [
+      'nested traversal path',
+      { pattern: 'x', path: 'sub/../../outside' },
+      'relative to the saved Session',
+    ],
+    [
+      'absolute path',
+      { pattern: 'x', path: '/etc/passwd' },
+      'relative to the saved Session',
+    ],
+    [
+      'tilde path',
+      { pattern: 'x', path: '~/secret' },
+      'relative to the saved Session',
+    ],
+    [
+      'dot-prefixed tilde path',
+      { pattern: 'x', path: './~/secret' },
+      'relative to the saved Session',
+    ],
+    [
+      'non-string path',
+      { pattern: 'x', path: 42 },
+      'relative to the saved Session',
+    ],
+    ['overlong glob', { pattern: 'x', glob: '*.ts'.repeat(65) }, 'at most 256'],
+    [
+      'unbalanced brace in glob',
+      { pattern: 'x', glob: '{a,b' },
+      'balanced braces',
+    ],
+    [
+      'control character in glob',
+      { pattern: 'x', glob: '*.ts\n' },
+      'control characters',
+    ],
+    [
+      'NUL byte in glob',
+      { pattern: 'x', glob: '*.ts\0' },
+      'control characters',
+    ],
+    [
+      'parent traversal glob',
+      { pattern: 'x', glob: '../**' },
+      'relative to the saved Session',
+    ],
+    [
+      'negated parent traversal glob',
+      { pattern: 'x', glob: '!../**' },
+      'relative to the saved Session',
+    ],
+    [
+      'absolute glob',
+      { pattern: 'x', glob: '/etc/**' },
+      'relative to the saved Session',
+    ],
+    [
+      'excessive brace alternatives in glob',
+      { pattern: 'x', glob: '{a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n}' },
+      'brace alternatives',
+    ],
+    ['zero limit', { pattern: 'x', limit: 0 }, 'integer from 1 to 500'],
+    ['negative limit', { pattern: 'x', limit: -1 }, 'integer from 1 to 500'],
+    ['limit above 500', { pattern: 'x', limit: 501 }, 'integer from 1 to 500'],
+    ['fractional limit', { pattern: 'x', limit: 1.5 }, 'integer from 1 to 500'],
+    ['string limit', { pattern: 'x', limit: '10' }, 'integer from 1 to 500'],
+  ];
+
+  it.each(refusals)('refuses %s', (_label, args, expected) => {
+    const check = checkHostedGrepInput(args);
+    expect(check.error).toBeDefined();
+    expect(check.error).toContain(expected);
+    expect(check.error).toContain('retry');
   });
 });
