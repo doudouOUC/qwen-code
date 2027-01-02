@@ -4,6 +4,7 @@ import com.alibaba.qwen.code.managedagent.contracts.sidequery.ManagedSideQueryMo
 import com.alibaba.qwen.code.managedagent.contracts.sidequery.ManagedSideQueryModels.FrozenInput;
 import com.alibaba.qwen.code.managedagent.contracts.sidequery.ManagedSideQueryModels.Pair;
 import com.alibaba.qwen.code.managedagent.contracts.sidequery.ManagedSideQueryModels.Query;
+import com.alibaba.qwen.code.managedagent.exception.ManagedAgentException;
 import com.alibaba.qwen.code.managedagent.model.StoreModels.SessionRecord;
 import com.alibaba.qwen.code.managedagent.model.StoreModels.TurnModelSelection;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -20,8 +21,9 @@ import java.util.Map;
 /**
  * Resolves explicit or catalog/default model identity for side-queries without
  * adding schema columns: catalog/default Sessions receive a deterministic
- * {@code sha256:} digest over their effective selection so recap reuse stays
- * scoped to the active model and invalidates on model switch.
+ * {@code sha256:} digest over their actor-validated, catalog-refreshed selection
+ * so recap reuse stays scoped to the active model and invalidates on model or
+ * catalog changes.
  */
 final class SideQueryModels {
     static final String RESOLUTION_EXPLICIT = "explicit";
@@ -31,15 +33,29 @@ final class SideQueryModels {
 
     record ResolvedModel(String digest, String resolution, Map<String, Object> selection) {}
 
-    static boolean available(String tenant, String session, ManagedSessionModelConfigs models,
-            boolean catalogModelsEnabled) {
-        return models.digest(tenant, session) != null || catalogModelsEnabled;
-    }
-
-    static String requireDigest(String tenant, String session, SessionRecord visible,
+    static boolean available(String tenant, String actor, String session, SessionRecord visible,
             ManagedSessionModelConfigs models, AgentSessionQueries sessionQueries, JdbcTemplate jdbc,
             boolean catalogModelsEnabled, ObjectMapper json) {
-        ResolvedModel resolved = resolve(tenant, session, visible, models, sessionQueries, jdbc,
+        if (models.digest(tenant, session) != null) {
+            return true;
+        }
+        if (!catalogModelsEnabled) {
+            return false;
+        }
+        try {
+            return resolve(tenant, actor, session, visible, models, sessionQueries, jdbc, true, json) != null;
+        } catch (ManagedAgentException unavailable) {
+            if ("model_unavailable".equals(unavailable.getCode())) {
+                return false;
+            }
+            throw unavailable;
+        }
+    }
+
+    static String requireDigest(String tenant, String actor, String session, SessionRecord visible,
+            ManagedSessionModelConfigs models, AgentSessionQueries sessionQueries, JdbcTemplate jdbc,
+            boolean catalogModelsEnabled, ObjectMapper json) {
+        ResolvedModel resolved = resolve(tenant, actor, session, visible, models, sessionQueries, jdbc,
                 catalogModelsEnabled, json);
         if (resolved == null) {
             throw ManagedSideQueryStore.error(409, "explicit_model_config_required");
@@ -47,18 +63,18 @@ final class SideQueryModels {
         return resolved.digest();
     }
 
-    static FrozenInput frozenInput(String tenant, String session, SessionRecord visible, String workspace,
+    static FrozenInput frozenInput(String tenant, String actor, String session, SessionRecord visible, String workspace,
             Query query, List<Pair> history, String expectedDigest, String inputId, String inputDigest,
             ManagedSessionModelConfigs models, AgentSessionQueries sessionQueries, JdbcTemplate jdbc,
             boolean catalogModelsEnabled, ObjectMapper json) {
-        ResolvedModel resolved = resolveFrozen(tenant, session, visible, expectedDigest, models,
+        ResolvedModel resolved = resolveFrozen(tenant, actor, session, visible, expectedDigest, models,
                 sessionQueries, jdbc, catalogModelsEnabled, json);
         return new FrozenInput(query.queryId(), tenant, session, workspace, query.kind(), query.question(),
                 query.source(), history, ManagedSideQueryModels.PROCESSING_VERSION, expectedDigest,
                 query.deadlineAt(), inputId, inputDigest, resolved.resolution(), resolved.selection());
     }
 
-    static ResolvedModel resolve(String tenant, String session, SessionRecord visible,
+    static ResolvedModel resolve(String tenant, String actor, String session, SessionRecord visible,
             ManagedSessionModelConfigs models, AgentSessionQueries sessionQueries, JdbcTemplate jdbc,
             boolean catalogModelsEnabled, ObjectMapper json) {
         String explicit = models.digest(tenant, session);
@@ -68,7 +84,10 @@ final class SideQueryModels {
         if (!catalogModelsEnabled) {
             return null;
         }
-        TurnModelSelection selection = sessionQueries.findSessionModelSnapshot(tenant, session);
+        ManagedModelCatalogStore catalog = models.catalogStore();
+        TurnModelSelection selection = catalog != null
+                ? catalog.validateSessionSelectionForReadOnlyWork(tenant, actor, session)
+                : sessionQueries.findSessionModelSnapshot(tenant, session);
         Map<String, Object> wireSelection = selection != null
                 ? ManagedSessionModelConfigs.selectionPayload(selection)
                 : definitionModelSelection(jdbc, tenant, visible, json);
@@ -76,7 +95,7 @@ final class SideQueryModels {
         return new ResolvedModel(digest, RESOLUTION_CATALOG, wireSelection);
     }
 
-    static ResolvedModel resolveFrozen(String tenant, String session, SessionRecord visible,
+    static ResolvedModel resolveFrozen(String tenant, String actor, String session, SessionRecord visible,
             String expectedDigest, ManagedSessionModelConfigs models, AgentSessionQueries sessionQueries,
             JdbcTemplate jdbc, boolean catalogModelsEnabled, ObjectMapper json) {
         String explicit = models.digest(tenant, session);
@@ -89,7 +108,15 @@ final class SideQueryModels {
         if (!catalogModelsEnabled) {
             throw ManagedSideQueryStore.error(409, "model_config_unavailable");
         }
-        ResolvedModel current = resolve(tenant, session, visible, models, sessionQueries, jdbc, true, json);
+        ResolvedModel current;
+        try {
+            current = resolve(tenant, actor, session, visible, models, sessionQueries, jdbc, true, json);
+        } catch (ManagedAgentException unavailable) {
+            if ("model_unavailable".equals(unavailable.getCode())) {
+                throw ManagedSideQueryStore.error(409, "model_config_unavailable");
+            }
+            throw unavailable;
+        }
         if (current == null || !expectedDigest.equals(current.digest())) {
             throw ManagedSideQueryStore.error(409, "model_config_unavailable");
         }

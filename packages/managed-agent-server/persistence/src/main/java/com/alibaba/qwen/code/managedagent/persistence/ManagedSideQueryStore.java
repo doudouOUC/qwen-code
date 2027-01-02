@@ -106,7 +106,7 @@ public class ManagedSideQueryStore implements ManagedSideQueries {
     private Context buildContext(String tenant, String actor, String session, SessionRecord visible, Prefix prefix) {
         Query recap = latestRecap(tenant, actor, session);
         boolean available = "ACTIVE".equals(visible.status()) && canExecute(visible, actor)
-                && SideQueryModels.available(tenant, session, models, catalogModelsEnabled);
+                && SideQueryModels.available(tenant, actor, session, visible, models, sessionQueries, jdbc, catalogModelsEnabled, json);
         return new Context(ManagedSchemaKeys.key("side-query-actor", tenant, actor), prefix.contentVersion(),
                 prefix.completedUserTurnCount(), prefix.mainInputBoundary(), automaticEligible(prefix, recap),
                 available, available ? null : "side_query_unavailable", recap == null ? null : recap.source().contentVersion(),
@@ -142,7 +142,7 @@ public class ManagedSideQueryStore implements ManagedSideQueries {
             requireActor(replay, actor);
             return new Admission(replay.query(), true, false);
         }
-        String modelDigest = SideQueryModels.requireDigest(tenant, session,
+        String modelDigest = SideQueryModels.requireDigest(tenant, actor, session,
                 authorize(tenant, actor, session, true, false), models, sessionQueries, jdbc, catalogModelsEnabled, json);
         Prefix source = SideQueryConversation.captureHead(jdbc, tenant, session, packs, LockMode.UPDATE);
         String automaticKey = "automatic:" + source.contentVersion();
@@ -285,7 +285,7 @@ public class ManagedSideQueryStore implements ManagedSideQueries {
         Row row = checked(tenant, session, id, claim, true, false);
         String workspace = jdbc.queryForObject("SELECT workspace_id FROM ma_session_head WHERE tenant_id=? AND session_id=?"
                 + " AND head_kind='MANAGED_SESSION'", String.class, tenant, session);
-        return SideQueryModels.frozenInput(tenant, session, sessions.requireSession(tenant, session), workspace,
+        return SideQueryModels.frozenInput(tenant, row.actor(), session, sessions.requireSession(tenant, session), workspace,
                 row.query(), decode(row.history(), new TypeReference<List<Pair>>() {}), row.modelDigest(),
                 row.inputId(), row.inputDigest(), models, sessionQueries, jdbc, catalogModelsEnabled, json);
     }

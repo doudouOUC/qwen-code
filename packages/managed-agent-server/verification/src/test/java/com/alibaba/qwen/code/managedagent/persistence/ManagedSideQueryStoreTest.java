@@ -395,9 +395,19 @@ class ManagedSideQueryStoreTest {
                 .satisfies(error -> assertThat(((ManagedAgentException) error).getCode())
                         .isEqualTo("explicit_model_config_required"));
 
-        // Enable catalog/default-model side-queries (Managed Local).
+        // Enable catalog/default-model side-queries (Managed Local) with a real catalog store.
         var settings = new ManagedAgentProperties();
         settings.setSideQueriesCatalogModelsEnabled(true);
+        var modelA = new ManagedAgentProperties.ModelOption();
+        modelA.setModelId("qwen3-coder-plus");
+        modelA.setLabel("Qwen3 Coder Plus");
+        modelA.setContextWindowSize(131_072L);
+        var modelB = new ManagedAgentProperties.ModelOption();
+        modelB.setModelId("qwen3.5-plus");
+        modelB.setLabel("Qwen3.5 Plus");
+        modelB.setContextWindowSize(262_144L);
+        settings.setModelCatalog(List.of(modelA, modelB));
+        when(modelConfigs.catalogStore()).thenReturn(new ManagedModelCatalogStore(jdbc, new ObjectMapper(), settings));
         queries.setSessionResources(settings, mock(ObjectProvider.class));
         assertThat(tx(() -> queries.context(tenant, actor, session)).generationAvailable()).isTrue();
 
@@ -411,24 +421,11 @@ class ManagedSideQueryStoreTest {
         assertThat(defaultFrozen.modelConfigDigest()).matches("^sha256:[0-9a-f]{64}$");
         tx(() -> queries.cancel(tenant, actor, session, defaultId));
 
-        // Selected catalog model: frozen carries modelSelection, recap reuses same model
+        // Selected catalog model: frozen carries refreshed modelSelection, recap reuses same model
         // and invalidates when switching models, and mid-flight model switch fails frozen closed.
-        when(workspaceRegistry.canRead(tenant, actor, "ws")).thenReturn(true);
-        when(workspaceRegistry.accessOf(tenant, actor, "ws")).thenReturn(WorkspaceAccess.OPERATOR);
-        jdbc.update("INSERT INTO ma_workspace (tenant_id,workspace_id,workspace_generation,storage_id,"
-                        + "display_name,config_ref,policy_ref,state,gmt_create,gmt_modified)"
-                        + " VALUES (?,'ws',1,'storage-1','WS',?,?,'ACTIVE',1,1)",
-                tenant, WorkspaceExecutionProfile.CONFIG_REF.getBytes(StandardCharsets.UTF_8),
-                WorkspaceExecutionProfile.POLICY_REF.getBytes(StandardCharsets.UTF_8));
-        jdbc.update("INSERT INTO ma_workspace_access (tenant_id,workspace_id,actor_id,role)"
-                + " VALUES (?,'ws',?,'OPERATOR')", tenant, actor);
-        jdbc.update("UPDATE ma_session SET workspace_id='ws', workspace_generation=1,"
-                + " workspace_storage_id='storage-1', creator_actor_key=?, cwd_relative='.',"
-                + " context_config_ref=?, context_revision=1, workspace_config_ref=?, workspace_policy_ref=?,"
-                + " model_id='qwen3-coder-plus', model_revision=1"
-                + " WHERE tenant_id=? AND session_id=?",
-                actor, WorkspaceExecutionProfile.CONTEXT_CONFIG_REF,
-                WorkspaceExecutionProfile.CONFIG_REF, WorkspaceExecutionProfile.POLICY_REF, tenant, session);
+        bindSharedWorkspace(actor, "actor-b");
+        jdbc.update("UPDATE ma_session SET model_id='qwen3-coder-plus', model_revision=1"
+                + " WHERE tenant_id=? AND session_id=?", tenant, session);
 
         var firstRecap = new Create("recap", "manual", null, "recap-1", null, null);
         var admitted1 = tx(() -> queries.admit(tenant, actor, session, firstRecap, true));
@@ -438,7 +435,8 @@ class ManagedSideQueryStoreTest {
         assertThat(catalogFrozen.modelResolution()).isEqualTo("catalog");
         assertThat(catalogFrozen.modelSelection())
                 .containsEntry("modelId", "qwen3-coder-plus")
-                .containsEntry("revision", 1L);
+                .containsEntry("revision", 1L)
+                .containsEntry("contextWindowSize", 131_072L);
 
         // Same model + same prefix reuses the in-flight recap.
         var secondRecap = new Create("recap", "manual", null, "recap-2", null, null);
@@ -459,6 +457,127 @@ class ManagedSideQueryStoreTest {
         var admitted3 = tx(() -> queries.admit(tenant, actor, session, thirdRecap, true));
         assertThat(admitted3.dispatch()).isTrue();
         assertThat(admitted3.query().queryId()).isNotEqualTo(admitted1.query().queryId());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void enforcesDirectModelGrantsActorCatalogVisibilityAndCatalogRefreshWithoutMutatingSession() throws Exception {
+        when(modelConfigs.digest(tenant, session)).thenReturn(null);
+        var settings = new ManagedAgentProperties();
+        settings.setSideQueriesCatalogModelsEnabled(true);
+        var jsonMapper = new ObjectMapper();
+        when(modelConfigs.catalogStore()).thenReturn(new ManagedModelCatalogStore(jdbc, jsonMapper, settings));
+        queries.setSessionResources(settings, mock(ObjectProvider.class));
+        String otherActor = "actor-b";
+        bindSharedWorkspace(actor, otherActor);
+
+        // 1. Direct model grant: only the granted actor may run side-queries; another workspace OPERATOR is refused.
+        jdbc.update("UPDATE ma_session SET model_id='direct-model', model_revision=1,"
+                + " model_context_window=65536, is_host_catalog_model=1, model_grant_actor_key=?"
+                + " WHERE tenant_id=? AND session_id=?", actor, tenant, session);
+        assertThat(tx(() -> queries.context(tenant, actor, session)).generationAvailable()).isTrue();
+        assertThat(tx(() -> queries.context(tenant, otherActor, session)).generationAvailable()).isFalse();
+        assertThatThrownBy(() -> tx(() -> queries.admit(tenant, otherActor, session, btw("key-other-direct", "q"), true)))
+                .isInstanceOf(ManagedAgentException.class)
+                .satisfies(error -> assertThat(((ManagedAgentException) error).getCode())
+                        .isEqualTo("model_unavailable"));
+        String directId = tx(() -> queries.admit(tenant, actor, session, btw("key-owner-direct", "q"), true))
+                .query().queryId();
+        Claim directClaim = tx(() -> queries.claim(tenant, session, directId, "instance", "boot"));
+        assertThat(tx(() -> queries.frozen(tenant, session, directId, directClaim)).modelSelection())
+                .containsEntry("modelId", "direct-model")
+                .containsEntry("contextWindowSize", 65_536L);
+        tx(() -> queries.cancel(tenant, actor, session, directId));
+
+        // 2. Dynamic catalog allowedActorIds & catalog metadata refresh:
+        // ma_session holds stale window 32768 while catalog publishes 65536 only for `actor`.
+        jdbc.update("UPDATE ma_session SET model_id='team-model', model_revision=2, reasoning_effort='high',"
+                + " model_context_window=32768, is_host_catalog_model=1, model_grant_actor_key=NULL"
+                + " WHERE tenant_id=? AND session_id=?", tenant, session);
+        String restrictedCatalog = jsonMapper.writeValueAsString(List.of(
+                new ManagedModelCatalogStore.CatalogEntry("team-model", "Team Model", 65_536L,
+                        List.of("low", "high"), List.of(actor))));
+        jdbc.update("INSERT INTO ma_model_catalog (tenant_id,revision,catalog_json,gmt_create,gmt_modified)"
+                + " VALUES (?,1,?,1,1)", tenant, restrictedCatalog);
+
+        assertThat(tx(() -> queries.context(tenant, actor, session)).generationAvailable()).isTrue();
+        assertThat(tx(() -> queries.context(tenant, otherActor, session)).generationAvailable()).isFalse();
+        assertThatThrownBy(() -> tx(() -> queries.admit(tenant, otherActor, session, btw("key-other-cat", "q"), true)))
+                .isInstanceOf(ManagedAgentException.class)
+                .satisfies(error -> assertThat(((ManagedAgentException) error).getCode())
+                        .isEqualTo("model_unavailable"));
+
+        String catId = tx(() -> queries.admit(tenant, actor, session, btw("key-owner-cat", "q"), true))
+                .query().queryId();
+        Claim catClaim = tx(() -> queries.claim(tenant, session, catId, "instance", "boot"));
+        FrozenInput refreshedFrozen = tx(() -> queries.frozen(tenant, session, catId, catClaim));
+        assertThat(refreshedFrozen.modelSelection())
+                .containsEntry("modelId", "team-model")
+                .containsEntry("contextWindowSize", 65_536L)
+                .containsEntry("reasoningEffort", "high");
+        // Read-only validation must never UPDATE ma_session.
+        assertThat(jdbc.queryForObject("SELECT model_context_window FROM ma_session WHERE tenant_id=? AND session_id=?",
+                Long.class, tenant, session)).isEqualTo(32_768L);
+
+        // 3. Mid-flight catalog change (context window change, reasoning drop, or actor revocation) fails frozen closed.
+        String changedWindowCatalog = jsonMapper.writeValueAsString(List.of(
+                new ManagedModelCatalogStore.CatalogEntry("team-model", "Team Model", 131_072L,
+                        List.of("low", "high"), List.of(actor))));
+        jdbc.update("UPDATE ma_model_catalog SET revision=2, catalog_json=? WHERE tenant_id=?",
+                changedWindowCatalog, tenant);
+        assertThatThrownBy(() -> tx(() -> queries.frozen(tenant, session, catId, catClaim)))
+                .isInstanceOf(ManagedAgentException.class)
+                .satisfies(error -> assertThat(((ManagedAgentException) error).getCode())
+                        .isEqualTo("model_config_unavailable"));
+
+        String droppedEffortCatalog = jsonMapper.writeValueAsString(List.of(
+                new ManagedModelCatalogStore.CatalogEntry("team-model", "Team Model", 65_536L,
+                        List.of("low"), List.of(actor))));
+        jdbc.update("UPDATE ma_model_catalog SET revision=3, catalog_json=? WHERE tenant_id=?",
+                droppedEffortCatalog, tenant);
+        assertThatThrownBy(() -> tx(() -> queries.frozen(tenant, session, catId, catClaim)))
+                .isInstanceOf(ManagedAgentException.class)
+                .satisfies(error -> assertThat(((ManagedAgentException) error).getCode())
+                        .isEqualTo("model_config_unavailable"));
+        assertThatThrownBy(() -> tx(() -> queries.admit(tenant, actor, session, btw("key-effort-gone", "q"), true)))
+                .isInstanceOf(ManagedAgentException.class)
+                .satisfies(error -> assertThat(((ManagedAgentException) error).getCode())
+                        .isEqualTo("model_unavailable"));
+
+        String removedModelCatalog = jsonMapper.writeValueAsString(List.of());
+        jdbc.update("UPDATE ma_model_catalog SET revision=4, catalog_json=? WHERE tenant_id=?",
+                removedModelCatalog, tenant);
+        assertThat(tx(() -> queries.context(tenant, actor, session)).generationAvailable()).isFalse();
+        assertThatThrownBy(() -> tx(() -> queries.frozen(tenant, session, catId, catClaim)))
+                .isInstanceOf(ManagedAgentException.class)
+                .satisfies(error -> assertThat(((ManagedAgentException) error).getCode())
+                        .isEqualTo("model_config_unavailable"));
+        assertThatThrownBy(() -> tx(() -> queries.admit(tenant, actor, session, btw("key-model-gone", "q"), true)))
+                .isInstanceOf(ManagedAgentException.class)
+                .satisfies(error -> assertThat(((ManagedAgentException) error).getCode())
+                        .isEqualTo("model_unavailable"));
+    }
+
+    private void bindSharedWorkspace(String ownerActor, String secondOperator) {
+        when(workspaceRegistry.canRead(tenant, ownerActor, "ws")).thenReturn(true);
+        when(workspaceRegistry.accessOf(tenant, ownerActor, "ws")).thenReturn(WorkspaceAccess.OPERATOR);
+        when(workspaceRegistry.canRead(tenant, secondOperator, "ws")).thenReturn(true);
+        when(workspaceRegistry.accessOf(tenant, secondOperator, "ws")).thenReturn(WorkspaceAccess.OPERATOR);
+        jdbc.update("INSERT INTO ma_workspace (tenant_id,workspace_id,workspace_generation,storage_id,"
+                        + "display_name,config_ref,policy_ref,state,gmt_create,gmt_modified)"
+                        + " VALUES (?,'ws',1,'storage-1','WS',?,?,'ACTIVE',1,1)",
+                tenant, WorkspaceExecutionProfile.CONFIG_REF.getBytes(StandardCharsets.UTF_8),
+                WorkspaceExecutionProfile.POLICY_REF.getBytes(StandardCharsets.UTF_8));
+        jdbc.update("INSERT INTO ma_workspace_access (tenant_id,workspace_id,actor_id,role)"
+                + " VALUES (?,'ws',?,'OPERATOR')", tenant, ownerActor);
+        jdbc.update("INSERT INTO ma_workspace_access (tenant_id,workspace_id,actor_id,role)"
+                + " VALUES (?,'ws',?,'OPERATOR')", tenant, secondOperator);
+        jdbc.update("UPDATE ma_session SET workspace_id='ws', workspace_generation=1,"
+                + " workspace_storage_id='storage-1', creator_actor_key=?, cwd_relative='.',"
+                + " context_config_ref=?, context_revision=1, workspace_config_ref=?, workspace_policy_ref=?"
+                + " WHERE tenant_id=? AND session_id=?",
+                ownerActor, WorkspaceExecutionProfile.CONTEXT_CONFIG_REF,
+                WorkspaceExecutionProfile.CONFIG_REF, WorkspaceExecutionProfile.POLICY_REF, tenant, session);
     }
 
     @Test

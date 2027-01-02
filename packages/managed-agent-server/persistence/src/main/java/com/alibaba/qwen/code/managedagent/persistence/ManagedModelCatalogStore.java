@@ -273,6 +273,20 @@ public class ManagedModelCatalogStore {
     }
 
     TurnModelSelection refreshSessionSelectionForNewWork(String tenantId, String actorId, String sessionId) {
+        return resolveSessionSelectionForNewWork(tenantId, actorId, sessionId, true);
+    }
+
+    /**
+     * Read-only counterpart to {@link #refreshSessionSelectionForNewWork}: enforces direct model
+     * grants, catalog visibility ({@code allowedActorIds}), and reasoning-effort support, returning
+     * the refreshed selection without writing {@code ma_session}.
+     */
+    TurnModelSelection validateSessionSelectionForReadOnlyWork(String tenantId, String actorId, String sessionId) {
+        return resolveSessionSelectionForNewWork(tenantId, actorId, sessionId, false);
+    }
+
+    private TurnModelSelection resolveSessionSelectionForNewWork(String tenantId, String actorId, String sessionId,
+            boolean persistRefresh) {
         var rows = jdbc.query("SELECT " + SELECTION_COLUMNS + ", model_grant_actor_key FROM ma_session"
                 + " WHERE tenant_id = ? AND session_id = ?",
                 (row, index) -> new ResolvedSelection(readSelection(row), row.getString("model_grant_actor_key")),
@@ -299,10 +313,10 @@ public class ManagedModelCatalogStore {
         Long refreshedWindow = entry.contextWindowSize();
         String refreshedEfforts = encodeReasoningEfforts(entry.reasoningEfforts());
         boolean hostCatalog = dynamic != null;
-        if (!Objects.equals(refreshedWindow, current.contextWindowSize())
+        if (persistRefresh && (!Objects.equals(refreshedWindow, current.contextWindowSize())
                 || !Objects.equals(entry.reasoningEfforts(), current.reasoningEfforts())
                 || hostCatalog != current.hostCatalog()
-                || !Objects.equals(entry.reasoning(), current.reasoning())) {
+                || !Objects.equals(entry.reasoning(), current.reasoning()))) {
             jdbc.update("UPDATE ma_session SET model_context_window = ?, model_reasoning_efforts = ?,"
                     + " is_host_catalog_model = ?, model_reasoning = ? WHERE tenant_id = ? AND session_id = ?",
                     refreshedWindow, refreshedEfforts, hostCatalog ? 1 : 0, encodeReasoning(entry.reasoning()),

@@ -18,6 +18,7 @@ import { loadCliConfig, type CliArgs } from './support/config/config.js';
 import { getSeparatedHookSettings } from './support/config/hook-approvals.js';
 import { loadHostedSettings } from './hosted-settings-cache.js';
 import {
+  applyHostedCatalogContextWindow,
   applyHostedModelPin,
   prepareHostedCatalogContextWindow,
   readExplicitSettingsContextWindow,
@@ -171,7 +172,7 @@ export async function resolveHostedSideQueryCatalogModel(options: {
         },
       );
     }
-    prepareHostedCatalogContextWindow(
+    const effectiveCatalogWindow = prepareHostedCatalogContextWindow(
       config,
       selection?.contextWindowSize,
       readExplicitSettingsContextWindow(settings.merged),
@@ -192,6 +193,9 @@ export async function resolveHostedSideQueryCatalogModel(options: {
       authType,
       model: modelName,
       timeout: options.timeoutMs,
+      ...(effectiveCatalogWindow !== undefined
+        ? { contextWindowSize: effectiveCatalogWindow }
+        : {}),
     };
 
     if (ACCOUNT_AUTH_TYPES.has(authType)) {
@@ -205,6 +209,7 @@ export async function resolveHostedSideQueryCatalogModel(options: {
         skipBuiltinTools: true,
       });
       await config.refreshAuth(authType, true);
+      applyHostedCatalogContextWindow(config, effectiveCatalogWindow);
       const generator = config.getContentGenerator();
       const resolvedConfig = config.getContentGeneratorConfig() ?? baseConfig;
       return {
@@ -213,6 +218,9 @@ export async function resolveHostedSideQueryCatalogModel(options: {
           authType,
           model: resolvedConfig.model?.trim() || modelName,
           timeout: options.timeoutMs,
+          ...(effectiveCatalogWindow !== undefined
+            ? { contextWindowSize: effectiveCatalogWindow }
+            : {}),
         },
         generate: async (request, signal, onProgress) => {
           signal.throwIfAborted();
