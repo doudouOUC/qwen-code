@@ -93,6 +93,28 @@ describe('Worker Gateway guard & regression pins', () => {
     ).toThrow(/WORKER_GATEWAY_JAVA_OPERATOR_TOKEN/);
   });
 
+  it('refuses domain requirements before lookup or relay', async () => {
+    const gateway = await createWorkerGateway({
+      dbPath: ':memory:',
+      providerToken: 'provider-test',
+      sweepIntervalMs: 0,
+    });
+    cleanups.push(() => gateway.close());
+    for (const route of ['provision', 'observe', 'reattach']) {
+      for (const processDomain of [null, { verified: true }]) {
+        const response = await postJson(
+          `${gateway.providerUrl}/${route}`,
+          { protocolVersion: 1, handle: 'missing', processDomain },
+          { Authorization: 'Bearer provider-test' },
+        );
+        expect(response.status).toBe(409);
+        expect(response.json['error']).toMatchObject({
+          code: 'process_domain_unavailable',
+        });
+      }
+    }
+  });
+
   it('enforces wire-level guards for UNC canonical roots, non-canonical/deep reserved call IDs, __proto__ handles, strict observe identity, location stripping, default no-store, and STOPPED-lease fencing', async () => {
     const gateway = await createWorkerGateway({
       dbPath: ':memory:',

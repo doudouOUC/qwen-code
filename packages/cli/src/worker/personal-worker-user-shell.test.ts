@@ -15,6 +15,7 @@ import {
   WORKSPACE_CAPABILITY_DIGEST,
 } from '@qwen-code/serve/managed-workspace-activation.js';
 import { PersonalWorkerAgent } from './personal-worker-agent.js';
+import { RuntimePresenceLease } from './personal-worker-runtime-presence.js';
 
 let parent: string;
 let root: string;
@@ -122,6 +123,13 @@ async function provision(
     ).status,
   ).toBe(200);
   return {
+    withDomain: (processDomain: unknown) =>
+      request('PROVISION', '/provision', {
+        canonicalRoot: root,
+        boot,
+        externalStorage,
+        processDomain,
+      }),
     stop: () => request('STOP', '/stop', { runtimeInstanceId: id }),
     run: (command: string, epoch?: string) =>
       request(
@@ -142,6 +150,91 @@ async function provision(
 describe.skipIf(process.platform === 'win32')(
   'Personal Worker user commands',
   () => {
+    it('does not report absence or STOP during presence acquisition', async () => {
+      const acquire = RuntimePresenceLease.acquire.bind(RuntimePresenceLease);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const acquiring = vi
+        .spyOn(RuntimePresenceLease, 'acquire')
+        .mockImplementationOnce(async (owner) => {
+          await gate;
+          return acquire(owner);
+        });
+      const starting = provision(true);
+      try {
+        await vi.waitFor(() => expect(acquiring).toHaveBeenCalledOnce());
+        const { runtimeInstanceId } = acquiring.mock.calls[0]![0];
+        const send = (kind: string) =>
+          agent.handleRequest({
+            requestId: randomUUID(),
+            kind,
+            method: 'POST',
+            path: `/${kind.toLowerCase()}`,
+            headers: {},
+            body: JSON.stringify({ runtimeInstanceId }),
+          });
+        const observed = await send('OBSERVE');
+        expect(JSON.parse(observed.body!)).toMatchObject({
+          state: 'unknown',
+          reason: 'runtime_starting',
+        });
+        const stop = await send('STOP');
+        expect(stop.status).toBe(503);
+        expect(JSON.parse(stop.body!)).toMatchObject({
+          stopped: false,
+          reason: 'runtime_starting',
+        });
+      } finally {
+        acquiring.mockRestore();
+        release();
+        await starting;
+      }
+    });
+
+    it('refuses domain reuse and never certifies tree exit on STOP', async () => {
+      const runtime = await provision(true);
+      for (const value of [null, { verified: true }]) {
+        const denied = await runtime.withDomain(value);
+        expect(denied.status).toBe(409);
+        expect(JSON.parse(denied.body!)).toMatchObject({
+          code: 'process_domain_unavailable',
+        });
+      }
+      const child = `const fs = require('node:fs');
+        const timer = setInterval(() => {
+          if (fs.existsSync('challenge')) {
+            clearInterval(timer);
+            fs.writeFileSync('answer', 'alive');
+          }
+        }, 20);
+        setTimeout(() => process.exit(1), 5000).unref();`;
+      const launcher = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(child)}], {detached:true, stdio:'ignore'}).unref()`;
+      const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
+      const result = await runtime.run(
+        `${quote(process.execPath)} -e ${quote(launcher)}`,
+      );
+      expect(JSON.parse(result.body!)).toMatchObject({ exitCode: 0 });
+      for (let i = 0; i < 2; i++) {
+        const reply = await runtime.stop();
+        expect(reply.status).toBe(200);
+        expect(JSON.parse(reply.body!)).toMatchObject({
+          stopped: true,
+          processDomain: { verified: false },
+        });
+      }
+      await fs.writeFile(path.join(root, 'sub', 'challenge'), 'ping');
+      await vi.waitFor(
+        async () => {
+          expect(
+            await fs.readFile(path.join(root, 'sub', 'answer'), 'utf8'),
+          ).toBe('alive');
+        },
+        { timeout: 3000 },
+      );
+    });
+
     it.each([true, false])(
       'uses a clean environment and the pinned cwd (externalStorage: %s)',
       async (external) => {

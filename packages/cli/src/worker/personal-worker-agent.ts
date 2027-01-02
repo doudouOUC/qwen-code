@@ -926,6 +926,10 @@ export class PersonalWorkerAgent {
         'invalid_provision_payload',
       );
     }
+    if (Object.hasOwn(payload, 'processDomain')) {
+      const code = 'process_domain_unavailable';
+      return this.#jsonReply(409, { code }, code);
+    }
     const rawCanonicalRoot =
       typeof payload['canonicalRoot'] === 'string'
         ? payload['canonicalRoot']
@@ -1213,6 +1217,16 @@ export class PersonalWorkerAgent {
     }
 
     const probed = await probeRuntimePresence(runtimeInstanceId);
+    if (
+      this.#pendingProvisions.has(runtimeInstanceId) ||
+      this.#runtimes.has(runtimeInstanceId)
+    ) {
+      return this.#jsonReply(200, {
+        state: 'unknown',
+        runtimeInstanceId,
+        reason: 'runtime_starting',
+      });
+    }
     if (probed.state === 'alive') {
       return this.#jsonReply(200, {
         state: 'alive',
@@ -1248,7 +1262,27 @@ export class PersonalWorkerAgent {
         'invalid_stop_request',
       );
     }
+    const starting = () =>
+      this.#jsonReply(
+        503,
+        { stopped: false, runtimeInstanceId, reason: 'runtime_starting' },
+        'runtime_presence_unverified',
+      );
+    if (this.#pendingProvisions.has(runtimeInstanceId)) return starting();
 
+    // Closing the listener cannot establish that detached descendants exited.
+    const stopped = () => {
+      if (
+        this.#pendingProvisions.has(runtimeInstanceId) ||
+        this.#runtimes.has(runtimeInstanceId)
+      )
+        return starting();
+      return this.#jsonReply(200, {
+        stopped: true,
+        runtimeInstanceId,
+        processDomain: { verified: false },
+      });
+    };
     const pendingRemoteTimer = this.#remoteRetireTimers.get(runtimeInstanceId);
     if (pendingRemoteTimer) {
       clearTimeout(pendingRemoteTimer);
@@ -1268,12 +1302,12 @@ export class PersonalWorkerAgent {
         await local.presence.close().catch(() => {});
         this.#notifyIfDrained();
       }
-      return this.#jsonReply(200, { stopped: true, runtimeInstanceId });
+      return stopped();
     }
 
     const probed = await probeRuntimePresence(runtimeInstanceId);
     if (probed.state === 'absent') {
-      return this.#jsonReply(200, { stopped: true, runtimeInstanceId });
+      return stopped();
     }
     if (probed.state === 'unknown') {
       return this.#jsonReply(
@@ -1288,9 +1322,14 @@ export class PersonalWorkerAgent {
       );
     }
 
+    if (
+      this.#pendingProvisions.has(runtimeInstanceId) ||
+      this.#runtimes.has(runtimeInstanceId)
+    )
+      return starting();
     const stopOutcome = await stopRuntimePresence(runtimeInstanceId);
     if (stopOutcome.outcome === 'stopped' || stopOutcome.outcome === 'absent') {
-      return this.#jsonReply(200, { stopped: true, runtimeInstanceId });
+      return stopped();
     }
     return this.#jsonReply(
       503,

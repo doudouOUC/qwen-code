@@ -206,6 +206,17 @@ function requireProtocolVersionOne(body: Record<string, unknown>): void {
   }
 }
 
+function requireSupportedRuntimeRequest(body: Record<string, unknown>): void {
+  requireProtocolVersionOne(body);
+  if (Object.hasOwn(body, 'processDomain')) {
+    throw new GatewayError(
+      409,
+      'process_domain_unavailable',
+      'Personal workers do not support managed process domains.',
+    );
+  }
+}
+
 function parseJsonObject(raw: string | undefined): Record<string, unknown> {
   if (!raw || raw.trim().length === 0) {
     return {};
@@ -254,7 +265,7 @@ export class ExternalProviderService {
   async provision(
     body: Record<string, unknown>,
   ): Promise<ExternalProviderResponse> {
-    requireProtocolVersionOne(body);
+    requireSupportedRuntimeRequest(body);
     const proxyOrigin = requireStrictOrigin(this.#getProxyOrigin());
 
     const scope = asObject(body['scope']);
@@ -556,7 +567,7 @@ export class ExternalProviderService {
   async observe(
     body: Record<string, unknown>,
   ): Promise<ExternalProviderResponse> {
-    requireProtocolVersionOne(body);
+    requireSupportedRuntimeRequest(body);
     const normalizedHandle = normalizeHandle(body['handle']);
     const provisionRequestId = asNonEmptyString(body['provisionRequestId']);
     if (!normalizedHandle && !provisionRequestId) {
@@ -597,7 +608,7 @@ export class ExternalProviderService {
   async reattach(
     body: Record<string, unknown>,
   ): Promise<ExternalProviderResponse> {
-    requireProtocolVersionOne(body);
+    requireSupportedRuntimeRequest(body);
     const normalizedHandle = normalizeHandle(body['handle']);
     const provisionRequestId = asNonEmptyString(body['provisionRequestId']);
     if (!normalizedHandle) {

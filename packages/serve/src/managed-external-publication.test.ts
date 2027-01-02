@@ -21,7 +21,10 @@ import {
   startManagedRuntimeAttestationWorker,
 } from './managed-runtime-attestation-worker.js';
 import { managedToolDigest } from '@qwen-code/qwen-code-core/tools/managed-tool-protocol.js';
-import { ManagedRuntimeLedger } from './managed-runtime-ledger.js';
+import {
+  ManagedRuntimeLedger,
+  processGroupLiveness,
+} from './managed-runtime-ledger.js';
 import {
   createManagedToolSet,
   ManagedToolExecutor,
@@ -1344,6 +1347,42 @@ describe.skipIf(process.platform === 'win32')(
         expect(stopped.receipts).toEqual([]);
       }
       expect(id).toBeTruthy();
+    });
+
+    it('reconciles cancellation by original V3 reference without draining unacknowledged output', async () => {
+      const call = shellCall(
+        0,
+        'printf started; ps -o pgid= -p $$ > group; exec sleep 15',
+      );
+      const id = await publication!.begin(call, Date.now() + 60_000, captureId);
+      await executor.executeV3(call);
+      const pgid = await vi.waitFor(
+        async () => {
+          const group = Number(
+            await fs.readFile(path.join(root, 'group'), 'utf8'),
+          );
+          expect(processGroupLiveness(group)).toBe('alive');
+          return group;
+        },
+        { timeout: 5000 },
+      );
+      expect(executor.cancelV3(call.reference)).toMatchObject({
+        state: 'cancel_requested',
+      });
+      await vi.waitFor(
+        () => {
+          expect(executor.statusV3(call.reference)).toMatchObject({
+            state: 'settled',
+            result: { executionStatus: 'cancelled' },
+          });
+        },
+        { timeout: 5000 },
+      );
+      expect(processGroupLiveness(pgid)).toBe('gone');
+      expect(await publication!.stopDrained(executor)).toEqual({
+        state: 'undrained',
+        channels: [id],
+      });
     });
 
     it('keeps the channel of a started foreground Shell that exits with an error', async () => {
