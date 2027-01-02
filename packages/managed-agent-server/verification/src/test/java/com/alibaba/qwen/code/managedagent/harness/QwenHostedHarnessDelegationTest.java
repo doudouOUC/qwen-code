@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -69,6 +70,20 @@ class QwenHostedHarnessDelegationTest {
         assertThat((Boolean) ReflectionTestUtils.invokeMethod(connector, "mayDelegateWorktree", parent)).isTrue();
         var old = connector(false, client(List.of(FEATURE)));
         assertThat((Boolean) ReflectionTestUtils.invokeMethod(old, "mayDelegateWorktree", parent)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {WorkspaceToolProfiles.EXTERNAL_FILES, WorkspaceToolProfiles.EXTERNAL_SHELL})
+    void externalProfilesCannotDelegate(String profile) {
+        local = new ContextBinding(TENANT, "ws-a", 1, "storage", "project", "config", 1);
+        session(profile);
+        when(delegations.source(TENANT, SESSION_ID))
+                .thenReturn(source("ACTIVE", "ws-a", profile, false, false, false));
+        when(delegations.localProject(TENANT, SESSION_ID)).thenReturn(local);
+        var connector = connector(true, client(List.of(FEATURE, "same-workspace-worktree-delegation/1")));
+        var parent = sessions.requireSession(TENANT, SESSION_ID);
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(connector, "mayDelegateWorktree", parent)).isFalse();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(connector, "mayDelegate", parent)).isFalse();
     }
 
     @Test

@@ -12,6 +12,7 @@ import com.alibaba.qwen.code.managedagent.contracts.session.SessionDelegationMod
 import com.alibaba.qwen.code.managedagent.contracts.session.SessionDelegationModels.Dispatch;
 import com.alibaba.qwen.code.managedagent.contracts.workspace.StorageIdentityReader;
 import com.alibaba.qwen.code.managedagent.contracts.workspace.WorkspaceSelection;
+import com.alibaba.qwen.code.managedagent.contracts.workspace.WorkspaceToolProfiles;
 import com.alibaba.qwen.code.managedagent.exception.ManagedAgentException;
 import com.alibaba.qwen.code.managedagent.harness.SdkHarnessRules;
 import com.alibaba.qwen.code.managedagent.model.ApiModels.InputBlock;
@@ -770,6 +771,46 @@ class SessionDelegationDispatchTest extends SessionDelegationFixture {
                 assertThat(b.hasTarget()).as("B: %s", b.failureCode()).isTrue();
                 assertThat(git(driveWorktree(env, b.targetSessionId()), "rev-parse", "HEAD")).isEqualTo(head);
             }
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(env.service(), "stop");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {WorkspaceToolProfiles.EXTERNAL_FILES, WorkspaceToolProfiles.EXTERNAL_SHELL})
+    void externalProfilesCannotStartAnIsolatedSession(String profile) {
+        properties.getHarness().setSameWorkspaceWorktreeDelegationEnabled(true);
+        when(harness.supportsSameWorkspaceWorktreeDelegation()).thenReturn(true);
+        String parent = session("ws-a", "default");
+        delegate(parent, RUN, "ws-a", "sent", worktreeLaunch(parent, "ws-a", "Work", null, null));
+        jdbc.update("UPDATE ma_session SET tool_profile = ? WHERE tenant_id = ? AND session_id = ?",
+                profile, tenant, parent);
+        assertThat(delegations.source(tenant, parent).toolProfile()).isEqualTo(profile);
+        assertRefused(parent, "delegation_unavailable");
+        assertThat(delegations.find(tenant, parent, RUN).hasTarget()).isFalse();
+        assertThat(sessionsOf("ws-a")).containsExactly(parent);
+    }
+
+    @Test
+    void externalStorageCannotBorrowALocalCheckoutEvenOnReplay(@TempDir Path temp) throws Exception {
+        var env = localWorktreeEnv(temp, true);
+        try {
+            String parent = env.parent();
+            var project = delegations.localProject(tenant, parent);
+            assertThat(project).isNotNull();
+            delegate(parent, RUN, env.workspace(), "sent", worktreeLaunch(parent, env.workspace(), "Work", null, null));
+            String update = "UPDATE ma_storage SET storage_kind = ? WHERE tenant_id = ? AND storage_id = ?";
+            jdbc.update(update, "EXTERNAL", tenant, project.getStorageId());
+            assertThat(delegations.localProject(tenant, parent)).isNull();
+            Row refused = dispatches.settle(tenant, parent, RUN);
+            assertThat(refused.failureCode()).isEqualTo(SessionDelegationService.TARGET_UNAVAILABLE);
+            assertThat(refused.hasTarget()).isFalse();
+            jdbc.update(update, "LOCAL", tenant, project.getStorageId());
+            assertThat(delegations.localProject(tenant, parent)).isEqualTo(project);
+            assertThat(dispatches.settle(tenant, parent, RUN)).isEqualTo(refused);
+            assertThat(sessionsOf(env.workspace())).containsExactly(parent);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ma_session_worktree WHERE tenant_id = ?",
+                    Integer.class, tenant)).isZero();
         } finally {
             org.springframework.test.util.ReflectionTestUtils.invokeMethod(env.service(), "stop");
         }
