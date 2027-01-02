@@ -9355,6 +9355,8 @@ describe('workspace session live-state route', () => {
         makeSummary('11111111-1111-4111-a111-111111111111', PRIMARY_CWD, {
           displayName: 'Visible name',
           updatedAt: '2026-07-08T00:02:00.000Z',
+          pendingPromptCount: 2,
+          lastSuccessfulPrompt: { startedAt: 1000, endedAt: 2000 },
           clientCount: 2,
           hasActivePrompt: true,
           isWaitingForPermission: true,
@@ -9383,6 +9385,8 @@ describe('workspace session live-state route', () => {
         sessionId: '11111111-1111-4111-a111-111111111111',
         clientCount: 2,
         hasActivePrompt: true,
+        pendingPromptCount: 2,
+        lastSuccessfulPrompt: { startedAt: 1000, endedAt: 2000 },
         isWaitingForPermission: true,
         isWaitingForUserQuestion: false,
         hasTurnError: true,

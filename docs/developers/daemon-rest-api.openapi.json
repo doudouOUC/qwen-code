@@ -3990,6 +3990,9 @@
             "format": "date-time",
             "description": "Latest logical turn start, independent of output and maintenance writes."
           },
+          "lastSuccessfulPrompt": {
+            "$ref": "#/components/schemas/SuccessfulPromptTiming"
+          },
           "groupSortAt": {
             "type": "string",
             "format": "date-time",
@@ -5528,6 +5531,16 @@
         },
         "additionalProperties": true
       },
+      "SuccessfulPromptTiming": {
+        "type": "object",
+        "description": "Most recent successful foreground prompt in this bridge, including retries. Both times are Unix milliseconds.",
+        "required": ["startedAt", "endedAt"],
+        "properties": {
+          "startedAt": { "type": "integer" },
+          "endedAt": { "type": "integer" }
+        },
+        "additionalProperties": false
+      },
       "SessionSummary": {
         "type": "object",
         "required": [
@@ -5555,6 +5568,9 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "lastSuccessfulPrompt": {
+            "$ref": "#/components/schemas/SuccessfulPromptTiming"
           },
           "displayName": {
             "type": "string"

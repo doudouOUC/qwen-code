@@ -117,6 +117,8 @@ function liveSessionsDigest(
       .map((s) => [
         s.sessionId,
         s.hasActivePrompt,
+        s.pendingPromptCount ?? null,
+        s.lastSuccessfulPrompt ?? null,
         s.activeWorkState ?? null,
         s.hasRunningBackgroundTasks ?? false,
         s.backgroundTurn ?? null,

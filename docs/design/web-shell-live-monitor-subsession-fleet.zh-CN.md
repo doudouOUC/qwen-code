@@ -38,12 +38,13 @@
 - 当当前父会话拥有 ≥ 2 个子会话且含运行中、待干预或报错项时，将子任务集群进度与
   快捷操作统一收敛至输入框上方的 `ComposerTaskChips` 任务胶囊与弹层，不再在聊天区
   顶部额外挂载独立横幅，避免与底部会话胶囊重复占位及挤压移动端首屏转录空间。
-- 严格限定为纯 Web Shell 前端改动（`packages/web-shell`），与在途 PR 及其他并行切片
-  完全正交。
+- 复用已有的会话目录和实时状态请求来判断恢复情况。
 
 ## 非目标与边界约束
 
-- **不改后端与 SDK**：严禁修改 `packages/cli/**` 与 `packages/sdk-typescript/**`。
+- **恢复功能的范围**。原监控墙仅涉及前端。后续的恢复功能在共享桥接层、守护进程和
+  TypeScript SDK 中补充可选摘要字段，并在守护进程中调整跟进请求的超时逻辑。
+  两个 ACP 子进程共用同一桥接层，协议和持久化数据均保持不变。
 - **不碰正交界面文件（2026-12-14 原始切片）**：`SplitView.tsx`、
   `SessionOverviewPanel.tsx`、`SessionPrHeaderStatus.tsx`、`GitWorktreesDialog.tsx`
   与 `DaemonStatus*.tsx` 在原始切片中未改。2026-12-16 的后续切片刻意将监控墙收纳进
@@ -124,13 +125,31 @@
 
 #### 纯聚合模型（`sub-session-fleet-model.ts`）
 
-- 将每条 `DaemonSessionSubSessionTaskStatus` 归类为
-  `waiting | running | failed | completed | cancelled`，严格保留既有规则：已终态
-  任务忽略陈旧的 `waitingForInput: true`。
-- 通过只读读取已缓存的 `session-catalog-store`（按 `workspaceCwd + sessionId` 匹配，
-  **零新增网络请求**）为子会话补充 `gitBranch` 与 `prSignal`。
-- 计算汇总计数（`total`、`completed`、`running`、`waiting`、`failed`、`cancelled`）
-  与集群胶囊可见性条件 `shouldShowFleetChip = total >= 2 && (running > 0 || waiting > 0 || failed > 0)`。
+- 按目标子会话 `(daemonLink, managedWorkspaceId, workspaceCwd, sessionId)` 折叠同一
+  子会话的多次派发记录（存在 `running` 时取最新 `running` 并聚合任意在途
+  `waitingForInput`，否则按
+  `endTime ?? startTime` 取最新终态）；若选中记录仅带短 ID 占位名，则沿用同组更早
+  的非占位任务标签，使子会话恢复运行或完成后自动覆盖早期失败记录。
+- 将每条折叠后的 `DaemonSessionSubSessionTaskStatus` 归类为
+  `waiting | running | failed | interrupted | unknown | completed | cancelled`，
+  严格保留既有规则：已终态任务忽略陈旧的 `waitingForInput: true`。
+- 通过只读读取已缓存的 `session-catalog-store` 分页与 live-session 状态（按
+  `workspaceCwd + sessionId` 匹配，**零新增网络请求**）为本地子会话补充 `gitBranch`
+  与 `prSignal`（不读取 catalog 私有 `displayName`），并在子会话于自身对话内手动恢复
+  时校正陈旧的 `failed` / `interrupted` / `unknown` 态（待审批/待问答 → `waiting`，
+  无回合错误的前台活跃提示或在途排队提示 → `running`）。
+- 仅当 `hasTurnError === false` 且 `lastSuccessfulPrompt.startedAt` 严格晚于
+  问题发生时间，才将已结束的问题记录校正为 `completed`，并显示其 `endedAt`。
+  共享桥接层在前台请求成功时记录起止时间（Unix 毫秒），包括成功重试。
+  重试保留原 `recencyAt`，后台通知也会推进该时间，因此它无法证明成功。
+  这项可选证据仅在当前桥接实例内有效，缺失时保留派发结果。实时快照同步更新
+  `pendingPromptCount`，避免过期的排队计数掩盖完成状态。全局概览使用已加载的
+  目录校正其他父会话的子会话。
+- 仅前台进度会重置排队中后续请求的超时计时。其他未执行请求的取消或超时不计入
+  进度。一次派发成功后，后续取消不会再次触发更早的失败快捷提醒。
+- 计算汇总计数（`total`、`completed`、`running`、`waiting`、`failed`、
+  `interrupted`、`unknown`、`cancelled`）与集群胶囊可见性条件
+  `shouldShowFleetChip`。
 - 同一状态优先级桶内保持传入顺序，完全兼容既有 `EnvironmentPanel` 单测契约。
 
 #### 面板与底部任务胶囊集群入口（`SubSessionFleetPanel.tsx`、`ComposerTaskChips.tsx`）
@@ -196,6 +215,8 @@
 1. **单元与组件 DOM 测试**（基于 Node 22 运行）：
    - 纯函数覆盖状态分类、异常优先排序、排队数计算、PR 信号提炼、工作区分组、父子
      聚类、分屏上限裁剪。
+   - 重试成功后，集群面板、快捷提醒与总览同步消除旧失败。后台通知与已取消的请求
+     均不能证明成功。仅在前序回合有实际进展时延长排队等待时间。
    - `LiveMonitorGrid`：覆盖 16–20 路并发卡片渲染且 `subscribeEvents` 调用次数严格为
      `0`、异常置顶、四视角切换、原地停止回合、查看父子关系、分屏多选（≤ 6）及非英语
      （`zh-CN`）渲染。

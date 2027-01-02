@@ -40,6 +40,7 @@ const LIST_FIELDS: Record<keyof BridgeSessionSummary, true> = {
   updatedAt: true,
   lastUserPromptAt: true,
   recencyAt: true,
+  lastSuccessfulPrompt: true,
   displayName: true,
   titleSource: true,
   parentSessionId: true,

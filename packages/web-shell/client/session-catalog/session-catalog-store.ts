@@ -337,6 +337,11 @@ function liveSessionSnapshotsEqual(
       !prior ||
       prior.clientCount !== session.clientCount ||
       prior.hasActivePrompt !== session.hasActivePrompt ||
+      prior.pendingPromptCount !== session.pendingPromptCount ||
+      prior.lastSuccessfulPrompt?.startedAt !==
+        session.lastSuccessfulPrompt?.startedAt ||
+      prior.lastSuccessfulPrompt?.endedAt !==
+        session.lastSuccessfulPrompt?.endedAt ||
       prior.activeWorkState !== session.activeWorkState ||
       prior.hasRunningBackgroundTasks !== session.hasRunningBackgroundTasks ||
       JSON.stringify(prior.backgroundTurn) !==
@@ -2027,6 +2032,11 @@ export class SessionCatalogStore {
         if (
           session.clientCount === clientCount &&
           session.hasActivePrompt === hasActivePrompt &&
+          session.pendingPromptCount === live?.pendingPromptCount &&
+          session.lastSuccessfulPrompt?.startedAt ===
+            live?.lastSuccessfulPrompt?.startedAt &&
+          session.lastSuccessfulPrompt?.endedAt ===
+            live?.lastSuccessfulPrompt?.endedAt &&
           session.activeWorkState === activeWorkState &&
           session.hasRunningBackgroundTasks ===
             live?.hasRunningBackgroundTasks &&
@@ -2054,6 +2064,8 @@ export class SessionCatalogStore {
           ...session,
           clientCount,
           hasActivePrompt,
+          pendingPromptCount: live?.pendingPromptCount,
+          lastSuccessfulPrompt: live?.lastSuccessfulPrompt,
           activeWorkState,
           backgroundTurn: live?.backgroundTurn,
           retryStatus: live?.retryStatus,

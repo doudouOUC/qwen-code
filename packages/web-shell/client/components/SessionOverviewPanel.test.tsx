@@ -124,6 +124,7 @@ let statusAutoLoadArmed = false;
 
 vi.mock('@qwen-code/web-shell/daemon-react-sdk', () => ({
   useConnection: () => connectionState,
+  useWorkspaceEventSignals: () => undefined,
   useActions: () => workspaceActions,
   useStatusReport: (options: { autoLoad?: boolean; detail?: string } = {}) => {
     statusReportOptions = options;
@@ -690,6 +691,35 @@ describe('deriveSessionCards', () => {
 });
 
 describe('SessionOverviewPanel', () => {
+  it('reconciles a recovered child of another parent in the global overview', async () => {
+    sessionsState.sessions = [
+      session('other'),
+      session('child', {
+        parentSessionId: 'other',
+        hasTurnError: false,
+        lastSuccessfulPrompt: { startedAt: 3000, endedAt: 4000 },
+      }),
+    ];
+    const task = {
+      ...session('child'),
+      id: 'attempt',
+      startTime: 1000,
+      endTime: 2000,
+      status: 'failed',
+    };
+    Object.assign(workspaceClient, {
+      sessionTasks: async (id: string) => ({
+        subSessions: id === 'other' ? [task] : [],
+      }),
+    });
+    render();
+    const tab = document.getElementById('sessions-overview-tab-subSessions')!;
+    await act(async () => tab.click());
+    const badge = '[data-web-shell-subsession-task-status="completed"]';
+    expect(container!.querySelector(badge)).not.toBeNull();
+    window.getSelection()?.removeAllRanges();
+  });
+
   it('disables single and batch cleanup of idle Qwen Live tasks', () => {
     sessionsState.sessions = [
       session('live', {

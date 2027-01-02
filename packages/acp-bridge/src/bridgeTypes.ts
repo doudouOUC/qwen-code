@@ -1231,6 +1231,8 @@ export interface BridgeSessionSummary {
   updatedAt?: string;
   /** Latest logical turn start, independent of output and maintenance writes. */
   recencyAt?: string;
+  /** Most recent successful foreground prompt in this bridge, in epoch ms. */
+  lastSuccessfulPrompt?: { startedAt: number; endedAt: number };
   /** Recorded ISO time of the latest real user input on the active main branch.
    * Absent when unavailable; never substitute createdAt or updatedAt. */
   lastUserPromptAt?: string;

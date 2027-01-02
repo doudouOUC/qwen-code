@@ -64,6 +64,26 @@ describe('SessionCatalogStore (live-state applied stamp)', () => {
     legacy.mockResolvedValue({ sessions });
     await store.loadOnce(target);
   }
+  it('replaces a cached in-flight count and keeps the successful prompt on idle updates', async () => {
+    const target = query('/work');
+    await loadPage(target, [
+      live('child', { hasActivePrompt: true, pendingPromptCount: 1 }),
+    ]);
+    const lastSuccessfulPrompt = { startedAt: 3000, endedAt: 4000 };
+    const idle = live('child', { pendingPromptCount: 0, lastSuccessfulPrompt });
+    store.applyLiveState('/work', [idle]);
+    const current = () => store.peekSessionSummary('child', '/work');
+    expect(current()).toMatchObject({
+      hasActivePrompt: false,
+      pendingPromptCount: 0,
+      lastSuccessfulPrompt,
+    });
+    store.applyLiveState('/work', [{ ...idle, pendingPromptCount: 1 }]);
+    expect(current()?.pendingPromptCount).toBe(1);
+    store.applyLiveState('/work', [live('child')]);
+    expect(current()?.pendingPromptCount).toBeUndefined();
+    expect(current()?.lastSuccessfulPrompt).toBeUndefined();
+  });
   it('R9-1: stamps liveStateAppliedAt on an agreeing live-state pass so a retained waiting page stays fresh across a reopen', async () => {
     const target = query('/work');
     const row = waiting();

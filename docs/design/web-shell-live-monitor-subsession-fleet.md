@@ -51,13 +51,14 @@ Web Shell surfaces leave two blind spots:
   more sub-sessions with running, waiting, or failed work, avoiding a separate
   top banner that duplicates the bottom session chip and consumes vertical
   transcript space on mobile.
-- Stay strictly frontend-only (`packages/web-shell`) and strictly orthogonal to
-  concurrent slices and in-flight PRs.
+- Reuse the existing session catalog and live-state requests for recovery.
 
 ## Non-Goals and Scope Boundaries
 
-- **No backend or SDK changes**: `packages/cli/**` and
-  `packages/sdk-typescript/**` are untouched.
+- **Recovery scope**. The original monitor was frontend-only. The recovery
+  follow-up adds optional summary fields in the shared bridge, daemon and
+  TypeScript SDK, and adjusts follow-up timeouts in the daemon. Both ACP
+  children use the same bridge. Their protocol and persisted data are unchanged.
 - **No modifications to orthogonal UI files** (original 2026-12-14 slice):
   `SplitView.tsx`, `SessionOverviewPanel.tsx`, `SessionPrHeaderStatus.tsx`,
   `GitWorktreesDialog.tsx`, and `DaemonStatus*.tsx` were untouched. The
@@ -151,14 +152,37 @@ Web Shell surfaces leave two blind spots:
 
 #### Pure Model (`sub-session-fleet-model.ts`)
 
-- Classifies each `DaemonSessionSubSessionTaskStatus` into
-  `waiting | running | failed | completed | cancelled`, preserving the existing
-  rule that a settled task ignores stale `waitingForInput: true`.
-- Enriches entries opportunistically by peeking the already-populated
-  `session-catalog-store` for matching `workspaceCwd + sessionId` (zero extra
-  network calls) to surface `gitBranch` and `prSignal`.
+- Collapses repeated dispatches targeting the same
+  `(daemonLink, managedWorkspaceId, workspaceCwd, sessionId)` into one row per
+  sub-session (preferring the newest `running` dispatch and preserving
+  any active `waitingForInput`, otherwise taking the newest settled dispatch by
+  `endTime ?? startTime`), inheriting an earlier non-placeholder task label from the
+  same group when the selected follow-up carries a short-id placeholder, so earlier
+  failed dispatches are superseded once the sub-session resumes or completes.
+- Classifies each collapsed `DaemonSessionSubSessionTaskStatus` into
+  `waiting | running | failed | interrupted | unknown | completed | cancelled`,
+  preserving the existing rule that a settled task ignores stale `waitingForInput: true`.
+- Enriches local entries opportunistically by peeking the already-populated
+  `session-catalog-store` pages and live-session state for matching
+  `workspaceCwd + sessionId` (zero extra network calls) to surface `gitBranch` and
+  `prSignal` (without exposing catalog `displayName`), and to reconcile stale
+  `failed`/`interrupted`/`unknown` entries when the sub-session is manually resumed
+  or recovers (`isWaitingForPermission`/`isWaitingForUserQuestion` -> `waiting`,
+  active foreground or queued prompt without a turn error -> `running`).
+- A settled issue becomes `completed` only when `hasTurnError === false` and
+  `lastSuccessfulPrompt.startedAt` is strictly later than the issue. Display
+  its `endedAt`. The shared bridge reports these epoch milliseconds on a
+  successful foreground prompt, including Retry. Retry preserves `recencyAt`
+  and a background notification advances it, so it cannot establish success.
+  The optional evidence is local to the current bridge. When it is missing,
+  retain the dispatch result. Live snapshots also refresh `pendingPromptCount`
+  so stale queue counts cannot mask completion. The global overview uses its
+  loaded catalog for children outside the current chat.
+- Only foreground progress renews a queued follow-up's timeout. A queued-only
+  cancellation or timeout of another request does not count. After a successful
+  dispatch, a later cancellation does not revive a prior failure shortcut.
 - Computes aggregate counts (`total`, `completed`, `running`, `waiting`,
-  `failed`, `cancelled`) and `shouldShowFleetChip = total >= 2 && (running > 0 || waiting > 0 || failed > 0)`.
+  `failed`, `interrupted`, `unknown`, `cancelled`) and `shouldShowFleetChip`.
 - Preserves input ordering within the same priority bucket so existing
   `EnvironmentPanel` contracts remain intact.
 
@@ -243,6 +267,9 @@ Web Shell surfaces leave two blind spots:
 1. **Unit & DOM tests** (run on Node 22):
    - Pure aggregation, ranking, queue math, PR signal extraction, workspace
      grouping, lineage clustering, and split-selection capping.
+   - A successful Retry clears a stale failure across the fleet, shortcuts
+     and overview. Background notifications and cancelled prompts cannot
+     establish success. Only active predecessor work extends a queued wait.
    - `LiveMonitorGrid`: renders 16–20 concurrent cards without opening any SSE
      subscription (`subscribeEvents` call count === 0), priority ordering, view
      switching, inline cancel, lineage focus, split handoff (≤ 6), and

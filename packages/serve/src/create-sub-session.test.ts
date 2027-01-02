@@ -965,6 +965,7 @@ describe('sub-session launcher', () => {
   it.each([
     'background_task_completed',
     'background_notification',
+    'background_notification_response',
     'background_notification_turn_started',
   ])('excludes %s display prose from first-turn output', async (source) => {
     const fake = makeFakeBridge({

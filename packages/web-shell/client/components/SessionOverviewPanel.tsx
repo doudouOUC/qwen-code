@@ -299,6 +299,7 @@ interface SessionOverviewPanelProps {
     options?: { historyMode?: 'replace'; onRestoreAccepted?: () => void },
   ) => void | Promise<void>;
   parentScope?: SubSessionsOverviewProps['parentScope'];
+  catalogSummaries?: SubSessionsOverviewProps['catalogSummaries'];
   onSendStackRetarget?: (id: string, prompt: string) => Promise<void>;
   onOpenSessionInPanel?: (
     target: SubSessionOpenTarget,
@@ -356,6 +357,7 @@ function titleColumn({
 
 function SessionOverviewPanelInner({
   parentScope,
+  catalogSummaries,
   onSendStackRetarget,
   onOpenSession,
   onOpenSessionInPanel,
@@ -669,6 +671,13 @@ function SessionOverviewPanelInner({
         mergedSessions.map((session) => [getSessionIdentity(session), session]),
       ),
     [mergedSessions],
+  );
+  const overviewSummaries = useMemo(
+    () =>
+      catalogSummaries?.size
+        ? new Map([...sessionByIdentity, ...catalogSummaries])
+        : sessionByIdentity,
+    [sessionByIdentity, catalogSummaries],
   );
   const multiWorkspace =
     !workspaceCwd &&
@@ -3393,6 +3402,7 @@ function SessionOverviewPanelInner({
       workspaceOptions={workspaceOptions}
       searchQuery={searchQuery}
       workspaceCwd={workspaceCwd}
+      catalogSummaries={overviewSummaries}
       catalogLoading={parentScope ? parentCatalogLoading : loading}
       catalogError={parentScope ? parentCatalogError : visibleError?.message}
       catalogUnsettledWorkspaces={

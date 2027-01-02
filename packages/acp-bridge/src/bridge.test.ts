@@ -17770,6 +17770,9 @@ describe('createAcpSessionBridge', () => {
       const terminal = events.find((event) => event.type === 'turn_complete');
       if (valid) {
         expect(terminal?.data).toHaveProperty('promptBlocked', true);
+        expect(
+          bridge.getSessionSummary(session.sessionId).lastSuccessfulPrompt,
+        ).toBeUndefined();
       } else {
         expect(terminal?.data).not.toHaveProperty('promptBlocked');
       }
@@ -20722,6 +20725,11 @@ describe('createAcpSessionBridge', () => {
         prompt: [{ type: 'text', text: 'first' }],
       });
       const first = watermarkOf(bridge, session.sessionId);
+      const success = bridge.getSessionSummary(
+        session.sessionId,
+      ).lastSuccessfulPrompt!;
+      expect(success.startedAt).toBeLessThanOrEqual(success.endedAt);
+      expect(success.endedAt).toBeLessThanOrEqual(Date.now());
       // Present as soon as the prompt call settles — no polling window between
       // the terminal and the summary carrying it.
       expect(first).toBeDefined();
@@ -20913,6 +20921,9 @@ describe('createAcpSessionBridge', () => {
       await vi.waitFor(() => expect(terminalCount(events, 'prompt-a')).toBe(1));
       const afterCancel = watermarkOf(bridge, session.sessionId);
       expect(afterCancel).toBeDefined();
+      expect(
+        bridge.getSessionSummary(session.sessionId).lastSuccessfulPrompt,
+      ).toBeUndefined();
 
       // A cancellation is one terminal, so it is one advance.
       await new Promise((r) => setTimeout(r, 30));
@@ -20950,6 +20961,9 @@ describe('createAcpSessionBridge', () => {
       await vi.waitFor(() => expect(terminalCount(events, 'prompt-a')).toBe(1));
       const afterError = watermarkOf(bridge, session.sessionId);
       expect(afterError).toBeDefined();
+      expect(
+        bridge.getSessionSummary(session.sessionId).lastSuccessfulPrompt,
+      ).toBeUndefined();
 
       await new Promise((r) => setTimeout(r, 30));
       expect(terminalCount(events, 'prompt-a')).toBe(1);

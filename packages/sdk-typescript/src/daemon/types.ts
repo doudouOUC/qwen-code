@@ -2014,6 +2014,8 @@ export interface DaemonSessionSummary {
   lastUserPromptAt?: string;
   /** Persisted start time of the latest logical turn, independent of maintenance writes. */
   recencyAt?: string;
+  /** Most recent successful foreground prompt in this bridge, in epoch ms. */
+  lastSuccessfulPrompt?: { startedAt: number; endedAt: number };
   /** Derived ISO sort time for parents promoted by descendant activity. */
   groupSortAt?: string;
   displayName?: string;
@@ -2340,6 +2342,8 @@ export interface DaemonSessionLiveState {
   sessionId: string;
   clientCount: number;
   hasActivePrompt: boolean;
+  pendingPromptCount?: number;
+  lastSuccessfulPrompt?: DaemonSessionSummary['lastSuccessfulPrompt'];
   /** Absent when talking to an older daemon. */
   activeWorkState?: 'active' | 'idle' | 'unknown' | 'unsupported';
   backgroundTurn?: DaemonBackgroundTurn;

@@ -19,6 +19,7 @@ export const LIVE_SUMMARY_ENTRY_KEYS: ReadonlySet<PropertyKey> = new Set([
   'workspaceCwd',
   'createdAt',
   'lastTurnEndedAtMs',
+  'lastSuccessfulPrompt',
   'lastUserPromptAt',
   'recencyAt',
   'displayName',

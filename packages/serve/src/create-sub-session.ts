@@ -1121,6 +1121,26 @@ async function deliverSentCompletion(
   }
 }
 
+function foregroundSessionUpdate(data: unknown) {
+  const { update } = (data ?? {}) as {
+    update?: {
+      sessionUpdate?: string;
+      content?: { text?: string };
+      _meta?: { source?: string; backgroundTurn?: unknown };
+    };
+  };
+  const meta = update?._meta;
+  if (
+    meta?.backgroundTurn ||
+    meta?.source === 'background_task_completed' ||
+    meta?.source === 'background_notification' ||
+    meta?.source === 'background_notification_response' ||
+    meta?.source === 'background_notification_turn_started'
+  )
+    return undefined;
+  return update;
+}
+
 /** Accumulate the sub-session's first-turn text from its event stream, stopping
  * at `turn_complete`/`turn_error` for `promptId` (or a wall-clock timeout, or
  * an external shutdown signal from `stop()`). */
@@ -1219,23 +1239,14 @@ async function awaitFirstTurn(
       ) {
         trackPermission((e.data as { requestId?: unknown })?.requestId, false);
       } else if (e.type === 'session_update') {
-        const d = e.data as {
-          update?: {
-            sessionUpdate?: string;
-            content?: { text?: string };
-            _meta?: { source?: string };
-          };
-        };
+        const update = foregroundSessionUpdate(e.data);
         if (
-          d?.update?.sessionUpdate === 'agent_message_chunk' &&
-          typeof d.update.content?.text === 'string' &&
+          update?.sessionUpdate === 'agent_message_chunk' &&
+          typeof update.content?.text === 'string' &&
           (e.promptId === promptId ||
-            (!options?.requirePromptId && e.promptId === undefined)) &&
-          d.update._meta?.source !== 'background_task_completed' &&
-          d.update._meta?.source !== 'background_notification' &&
-          d.update._meta?.source !== 'background_notification_turn_started'
+            (!options?.requirePromptId && e.promptId === undefined))
         ) {
-          appendChunk(d.update.content.text);
+          appendChunk(update.content.text);
         }
       } else if (e.type === 'turn_complete') {
         const d = e.data as {
@@ -1313,6 +1324,8 @@ async function followSentTurn(
       status: OutgoingSubSessionTrackingStatus | undefined,
     ) => void;
     onNoProgress?: () => void;
+    isWaitingForDispatch?: () => boolean;
+    onRegisterDispatched?: (cb: (() => void) | undefined) => void;
     pendingPermissionIds?: readonly string[];
     reconnectDelaysMs?: readonly number[];
     turnSettleGraceMs?: number;
@@ -1517,11 +1530,6 @@ async function followSentTurn(
     else stopSignal.addEventListener('abort', onStop, { once: true });
   }
 
-  const isBackgroundSource = (source: unknown): boolean =>
-    source === 'background_task_completed' ||
-    source === 'background_notification' ||
-    source === 'background_notification_turn_started';
-
   const handleEvent = (e: {
     type: string;
     data?: unknown;
@@ -1547,34 +1555,49 @@ async function followSentTurn(
       return;
     }
     if (e.type === 'session_update') {
-      const d = e.data as
-        | {
-            update?: {
-              sessionUpdate?: string;
-              content?: { text?: string };
-              _meta?: { source?: string };
-            };
-          }
-        | undefined;
-      if (isBackgroundSource(d?.update?._meta?.source)) return;
+      const update = foregroundSessionUpdate(e.data);
+      if (!update) return;
       const promptMatches =
         e.promptId === promptId ||
         (!options?.requirePromptId && e.promptId === undefined);
       if (
-        d?.update?.sessionUpdate === 'agent_message_chunk' &&
-        typeof d.update.content?.text === 'string' &&
+        update.sessionUpdate === 'agent_message_chunk' &&
+        typeof update.content?.text === 'string' &&
         promptMatches
       ) {
-        appendChunk(d.update.content.text);
+        appendChunk(update.content.text);
       }
-      if (e.promptId === undefined || e.promptId === promptId) noteProgress();
+      if (
+        e.promptId === undefined ||
+        e.promptId === promptId ||
+        options?.isWaitingForDispatch?.()
+      )
+        noteProgress();
+      return;
+    }
+    if (e.type !== 'turn_complete' && e.type !== 'turn_error') return;
+    const d = e.data as
+      | {
+          promptId?: string;
+          stopReason?: string;
+          promptBlocked?: boolean;
+          message?: string;
+          queuedOnly?: boolean;
+          backgroundTurn?: unknown;
+        }
+      | undefined;
+    if (d?.promptId !== promptId) {
+      if (
+        d?.promptId &&
+        !d.queuedOnly &&
+        !d.backgroundTurn &&
+        options?.isWaitingForDispatch?.()
+      ) {
+        noteProgress();
+      }
       return;
     }
     if (e.type === 'turn_complete') {
-      const d = e.data as
-        | { promptId?: string; stopReason?: string; promptBlocked?: boolean }
-        | undefined;
-      if (d?.promptId !== promptId) return;
       finishWith({
         result: resultText(),
         stopReason:
@@ -1582,19 +1605,15 @@ async function followSentTurn(
       });
       return;
     }
-    if (e.type === 'turn_error') {
-      const d = e.data as { promptId?: string; message?: string } | undefined;
-      if (d?.promptId !== promptId) return;
-      if (d.message && !truncated) {
-        const suffix = `${acc ? '\n' : ''}[turn error] ${d.message}`;
-        if (acc.length + suffix.length <= MAX_RESULT_CHARS) {
-          acc += suffix;
-        } else {
-          truncated = true;
-        }
+    if (d.message && !truncated) {
+      const suffix = `${acc ? '\n' : ''}[turn error] ${d.message}`;
+      if (acc.length + suffix.length <= MAX_RESULT_CHARS) {
+        acc += suffix;
+      } else {
+        truncated = true;
       }
-      finishWith({ result: resultText(), stopReason: 'error' });
     }
+    finishWith({ result: resultText(), stopReason: 'error' });
   };
 
   const sleepUntil = (ms: number, signal: AbortSignal): Promise<boolean> =>
@@ -1622,6 +1641,7 @@ async function followSentTurn(
   const reconnectDelays =
     options?.reconnectDelaysMs ?? SENT_MODE_RECONNECT_DELAYS_MS;
   let reconnectIndex = 0;
+  options?.onRegisterDispatched?.(noteProgress);
 
   try {
     for (;;) {
@@ -1645,14 +1665,7 @@ async function followSentTurn(
           } else if (!waiting && !turnSettled && budgetTimer === undefined) {
             armBudgetTimer();
           }
-          handleEvent(
-            e as {
-              type: string;
-              data?: unknown;
-              promptId?: string;
-              id?: number;
-            },
-          );
+          handleEvent(e);
           if (advancedCursor) reconnectIndex = 0;
           if (finished) break;
         }
@@ -1688,6 +1701,7 @@ async function followSentTurn(
       if (!waited || finished) return terminal!;
     }
   } finally {
+    options?.onRegisterDispatched?.(undefined);
     clearTimers();
     if (stopSignal) stopSignal.removeEventListener('abort', onStop);
     ac.abort();
@@ -2278,6 +2292,7 @@ export function createSubSessionLauncher(
     let promptAdmitted = false;
     let promptDispatched = false;
     let promptWriteStarted = false;
+    let notifyFollowUpDispatched: (() => void) | undefined;
     let queuedTurn: ReturnType<AcpSessionBridge['sendPrompt']> | undefined;
     let onPromptDispatched: (() => void) | undefined;
     const named = remote !== undefined || assertLocalCurrent !== undefined;
@@ -2910,6 +2925,7 @@ export function createSubSessionLauncher(
                   ? {
                       onPromptWriteStarted: () => {
                         promptWriteStarted = true;
+                        notifyFollowUpDispatched?.();
                       },
                     }
                   : {}),
@@ -3161,6 +3177,14 @@ export function createSubSessionLauncher(
                         );
                       }
                     },
+                    isWaitingForDispatch: reusing
+                      ? () => !promptWriteStarted
+                      : undefined,
+                    onRegisterDispatched: reusing
+                      ? (cb) => {
+                          notifyFollowUpDispatched = cb;
+                        }
+                      : undefined,
                     pendingPermissionIds,
                     ...(sentModeReconnectDelaysMs !== undefined
                       ? { reconnectDelaysMs: sentModeReconnectDelaysMs }

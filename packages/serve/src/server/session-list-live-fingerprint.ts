@@ -24,6 +24,7 @@ const LIST_SUMMARY_FIELD_SET: Record<keyof BridgeSessionSummary, true> = {
   updatedAt: true,
   lastUserPromptAt: true,
   recencyAt: true,
+  lastSuccessfulPrompt: true,
   displayName: true,
   titleSource: true,
   parentSessionId: true,

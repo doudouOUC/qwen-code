@@ -1011,6 +1011,8 @@ describe('public SDK entry — typed daemon event surface (#4217)', () => {
       sessionId: string;
       clientCount: number;
       hasActivePrompt: boolean;
+      pendingPromptCount?: number;
+      lastSuccessfulPrompt?: { startedAt: number; endedAt: number };
       activeWorkState?: 'active' | 'idle' | 'unknown' | 'unsupported';
       backgroundTurn?: Public.DaemonBackgroundTurn;
       retryStatus?: Public.DaemonSessionRetryStatus;

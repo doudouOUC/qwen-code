@@ -9351,6 +9351,8 @@ export function registerSessionRoutes(
         sessionId: session.sessionId,
         clientCount: session.clientCount,
         hasActivePrompt: session.hasActivePrompt,
+        pendingPromptCount: session.pendingPromptCount,
+        lastSuccessfulPrompt: session.lastSuccessfulPrompt,
         ...(session.activeWorkState !== undefined
           ? { activeWorkState: session.activeWorkState }
           : {}),

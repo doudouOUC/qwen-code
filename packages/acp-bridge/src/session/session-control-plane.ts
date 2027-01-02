@@ -1270,6 +1270,7 @@ interface SessionEntry extends AdvertisedSessionState {
    * Undefined until the first running turn settles in this bridge.
    */
   lastTurnEndedAtMs?: number;
+  lastSuccessfulPrompt?: BridgeSessionSummary['lastSuccessfulPrompt'];
   lastUserPromptAt?: string;
   recencyAt?: string;
   /**
@@ -2307,6 +2308,21 @@ function publishPromptTerminal(
     // leaves the watermark alone.
     if (!unansweredRestorePrompts.has(pendingEntry)) {
       advanceTurnActivity(entry);
+      // Retry keeps the original logical turn start. Background notifications
+      // advance recency too, but never pass through this prompt terminal.
+      if (
+        terminal.kind === 'complete' &&
+        (terminal.result.stopReason ?? 'end_turn') === 'end_turn' &&
+        (terminal.result['_meta'] as Record<string, unknown> | undefined)?.[
+          META_KEYS.promptBlocked
+        ] !== true &&
+        pendingEntry.startedAt !== undefined
+      ) {
+        entry.lastSuccessfulPrompt = {
+          startedAt: pendingEntry.startedAt,
+          endedAt: Date.now(),
+        };
+      }
     }
   }
   if (!mutateTurnState && entry.turnErrorEvent) {
@@ -4801,6 +4817,9 @@ export function createSessionControlPlane(
         ? { lastUserPromptAt: entry.lastUserPromptAt }
         : {}),
       ...(entry.recencyAt !== undefined ? { recencyAt: entry.recencyAt } : {}),
+      ...(entry.lastSuccessfulPrompt && {
+        lastSuccessfulPrompt: { ...entry.lastSuccessfulPrompt },
+      }),
       ...(entry.lastTurnEndedAtMs !== undefined
         ? { updatedAt: new Date(entry.lastTurnEndedAtMs).toISOString() }
         : {}),
