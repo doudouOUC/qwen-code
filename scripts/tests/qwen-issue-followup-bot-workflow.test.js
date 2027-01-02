@@ -169,25 +169,55 @@ describe('qwen-issue-followup-bot workflow credential isolation (Batch 3)', () =
     const script = workflow.jobs['follow-up-issues'].steps.find(
       (step) => step.name === 'Run Qwen issue follow-up',
     ).run;
-    const dir = mkdtempSync(join(tmpdir(), 'followup-log-'));
-    try {
-      const result = spawnSync(
-        'bash',
-        [
-          '-c',
-          `set -eo pipefail
-           docker() { echo '::warning::private text' >&2; echo 'No auth type is selected'; return 1; }
-           ${script.slice(script.indexOf('planner_log='), script.indexOf('if [[ ! -f "${PLAN_FILE}"'))}`,
-        ],
-        { encoding: 'utf8', env: { PATH: process.env.PATH, proxy_state: dir } },
-      );
-      expect(result.status).toBe(1);
-      expect(result.stdout).toContain(
+    const cases = [
+      [
+        'No auth type is selected',
         'CLI authentication configuration missing (exit 1)',
-      );
-      expect(result.stdout + result.stderr).not.toContain('private text');
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+      ],
+      [
+        'Error: authentication_failed (please authenticate)',
+        'CLI authentication configuration missing (exit 1)',
+      ],
+      [
+        'Reached maximum number of turns (10)',
+        'model turn limit reached (exit 1)',
+      ],
+      [
+        '429 Too Many Requests: concurrency_limit_exceeded',
+        'model API request failed (exit 1)',
+      ],
+      [
+        'Request failed with status 502: upstream_failed',
+        'model API request failed (exit 1)',
+      ],
+      ['API Error: Connection error', 'model API request failed (exit 1)'],
+    ];
+    for (const [plannerOutput, expectedCategory] of cases) {
+      const dir = mkdtempSync(join(tmpdir(), 'followup-log-'));
+      try {
+        const result = spawnSync(
+          'bash',
+          [
+            '-c',
+            `set -eo pipefail
+             docker() { echo '::warning::private text' >&2; printf '%s\n' "$TEST_PLANNER_OUTPUT"; return 1; }
+             ${script.slice(script.indexOf('planner_log='), script.indexOf('if [[ ! -f "${PLAN_FILE}"'))}`,
+          ],
+          {
+            encoding: 'utf8',
+            env: {
+              PATH: process.env.PATH,
+              proxy_state: dir,
+              TEST_PLANNER_OUTPUT: plannerOutput,
+            },
+          },
+        );
+        expect(result.status).toBe(1);
+        expect(result.stdout).toContain(expectedCategory);
+        expect(result.stdout + result.stderr).not.toContain('private text');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
   });
 

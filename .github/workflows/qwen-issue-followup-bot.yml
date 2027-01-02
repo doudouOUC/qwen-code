@@ -442,11 +442,11 @@ jobs:
                 125) reason='Docker startup or image pull failed' ;;
                 126|127) reason='planner executable unavailable' ;;
                 *)
-                  if grep -Fq 'No auth type is selected' "${planner_log}"; then
+                  if grep -Eiq 'No auth type is selected|authentication_failed|authentication required|invalid api key|no provider configured|please authenticate' "${planner_log}"; then
                     reason='CLI authentication configuration missing'
-                  elif grep -Fq 'FatalTurnLimitedError' "${planner_log}"; then
+                  elif grep -Eiq 'FatalTurnLimitedError|error_max_turns|maximum number of turns|max_turns|turn limit' "${planner_log}"; then
                     reason='model turn limit reached'
-                  elif grep -Fq 'API Error:' "${planner_log}"; then
+                  elif grep -Eiq 'API Error:|HTTP[[:space:]]+[45][0-9][0-9]|status[[:space:]]*(code[[:space:]]*|:[[:space:]]*)?(429|500|502|503|504)|rate[ _-]?limit|concurrency[ _-]?limit|too many requests|bad gateway|service unavailable|internal server error|upstream_failed|overloaded|quota|model inference|ECONNRESET|ETIMEDOUT|fetch failed|connection error|connection interrupted|request timed out' "${planner_log}"; then
                     reason='model API request failed'
                   elif grep -Eq 'EACCES|EROFS|Permission denied' "${planner_log}"; then
                     reason='filesystem access denied'
