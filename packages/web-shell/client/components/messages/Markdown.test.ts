@@ -228,6 +228,15 @@ describe('markdownUrlTransform', () => {
     expect(markdownUrlTransform('data:text/html;base64,PHN2Zz4=')).toBe('');
   });
 
+  it('lets Windows drive-letter paths through for workspace link resolution', () => {
+    expect(markdownUrlTransform('C:/Users/dev/repo/out/shot.png')).toBe(
+      'C:/Users/dev/repo/out/shot.png',
+    );
+    expect(markdownUrlTransform('C:\\Users\\dev\\repo\\out\\shot.png')).toBe(
+      'C:\\Users\\dev\\repo\\out\\shot.png',
+    );
+  });
+
   it('allows only approved data images in document mode', () => {
     expect(
       markdownUrlTransform('data:image/png;base64,iVBORw0KGgo=', true),

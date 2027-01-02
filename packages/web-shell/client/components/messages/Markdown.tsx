@@ -56,6 +56,7 @@ import { FootnoteSection, FootnoteSup } from './FootnoteCard';
 import { rehypeFootnoteCards } from './rehype-footnote-cards';
 import { remarkCjkAutolinkBoundary } from './remark-cjk-autolink-boundary';
 import { isSessionHref, useSessionLinkOpener } from './session-link';
+import { useWorkspaceFileLinkNode } from './workspace-file-link';
 import {
   resolveImageProxyTarget,
   useImageProxyConfig,
@@ -195,6 +196,7 @@ export function resolveFenceLanguage(
 }
 
 const SAFE_HREF_SCHEMES = /^(https?:|mailto:)/i;
+const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 const SAFE_IMAGE_DATA_URI = /^data:image\/(png|jpeg|gif|webp|bmp);base64,/i;
 const SAFE_DOCUMENT_IMAGE_DATA_URI =
   /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]*={0,2}$/i;
@@ -1025,24 +1027,30 @@ function MarkdownPre({ children }: { children?: ReactNode }) {
 /**
  * react-markdown sanitizes every href through `defaultUrlTransform`, which
  * allows only `http(s)`, `irc(s)`, `mailto` and `xmpp` and rewrites everything
- * else to `''`. Without this, `qwen-session://<id>` and
- * `qwen-remote-session://` links never reach {@link MarkdownLink} with their
- * scheme intact, the interception below is dead code, and the link renders as
- * an inert anchor.
+ * else to `''`. Without this, `qwen-session://<id>`, `qwen-remote-session://`
+ * and Windows drive-letter local paths never reach {@link MarkdownLink} with
+ * their scheme intact, the interception below is dead code, and the link
+ * renders as an inert anchor.
  *
- * Letting the schemes through is safe: `MarkdownLink` never puts them in the
- * DOM. It renders `href="#"` and opens the session through the app shell, so
- * nothing navigates to such a URL — and an unknown scheme is inert anyway.
- * Every other href keeps the default sanitizer.
+ * Letting them through is safe: `MarkdownLink` never puts intercepted links
+ * in the DOM as URLs. It renders `href="#"` and opens the session or workspace
+ * file through the app shell; a drive-letter path that is not intercepted
+ * fails `isSafeHref` and local image paths never load. Every other href keeps
+ * the default sanitizer.
  */
 export function markdownUrlTransform(
   url: string,
   documentMode = false,
+  key?: string,
 ): string {
-  if (documentMode && SAFE_DOCUMENT_IMAGE_DATA_URI.test(url.trim())) {
+  const trimmed = url.trim();
+  if (documentMode && SAFE_DOCUMENT_IMAGE_DATA_URI.test(trimmed)) {
     return url;
   }
-  return isSessionHref(url) ? url : defaultUrlTransform(url);
+  return isSessionHref(url) ||
+    (key !== 'src' && WINDOWS_DRIVE_PATH.test(trimmed))
+    ? url
+    : defaultUrlTransform(url);
 }
 
 function MarkdownLink({
@@ -1057,6 +1065,12 @@ function MarkdownLink({
   const openExternalLink = useExternalLinkOpener();
   const openSessionHref = useSessionLinkOpener();
   const openPrLink = usePrLinkOpener();
+  const workspaceFileNode = useWorkspaceFileLinkNode(
+    href,
+    styles.link,
+    children,
+    renderMode === 'interactive',
+  );
   const footnote =
     node?.properties.dataFootnoteRef !== undefined ||
     node?.properties.dataFootnoteBackref !== undefined;
@@ -1111,6 +1125,7 @@ function MarkdownLink({
       </a>
     );
   }
+  if (workspaceFileNode) return workspaceFileNode;
   const safeHref = isSafeHref(href) ? href : undefined;
   const parsedPr =
     renderMode === 'interactive' && safeHref && openPrLink
@@ -1684,7 +1699,8 @@ export const Markdown = memo(function Markdown({
     sourceComponents?.sup,
   ]);
   const urlTransform = useMemo(
-    () => (url: string) => markdownUrlTransform(url, documentMode),
+    () => (url: string, key: string) =>
+      markdownUrlTransform(url, documentMode, key),
     [documentMode],
   );
 

@@ -381,6 +381,7 @@ export function EventInboxSidePane({
           <ChatPane
             sessionId={card.sessionId}
             title={card.label}
+            sessionWorktreePath={card.worktree?.path}
             renderTurnRecovery={
               !isResolved &&
               !actionBusy &&

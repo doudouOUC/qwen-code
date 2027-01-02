@@ -1176,4 +1176,44 @@ describe('workspace actions', () => {
     ).resolves.toEqual({ range: 'month', ok: true });
     expect(usageDashboard).toHaveBeenCalledTimes(5);
   });
+
+  it('attaches the /stat error envelope to stat rejections', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          { errorKind: 'path_not_found', error: 'ENOENT' },
+          { status: 404 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response('not json', {
+          status: 400,
+          headers: { 'content-type': 'text/plain' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetch);
+    const client = new DaemonClient({ baseUrl: 'http://daemon' });
+    const actions = createDaemonWorkspaceActions({
+      getClient: () => client,
+      getWorkspaceCwd: () => '/ws',
+      baseUrl: 'http://daemon',
+      token: 'test-token',
+    });
+
+    await expect(actions.stat('a.png')).rejects.toMatchObject({
+      status: 404,
+      body: { errorKind: 'path_not_found' },
+      message: 'GET /stat: ENOENT',
+    });
+    await expect(actions.stat('b.png')).rejects.toMatchObject({
+      status: 400,
+      body: undefined,
+      message: 'GET /stat: HTTP 400',
+    });
+    const url = new URL(fetch.mock.calls[0]?.[0] as string);
+    expect(url.pathname).toBe('/stat');
+    expect(url.searchParams.get('path')).toBe('a.png');
+    client.dispose();
+  });
 });

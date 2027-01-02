@@ -67,15 +67,25 @@ vi.mock('../ChatPane', () => ({
     sessionId,
     title,
     embedded,
+    sessionSummary,
+    sessionWorktreePath,
   }: {
     sessionId?: string;
     title?: string;
     embedded?: boolean;
+    sessionSummary?: { worktree?: { path: string } };
+    sessionWorktreePath?: string | null;
   }) => (
     <div
       data-testid="mock-chat-pane"
       data-session-id={sessionId}
       data-embedded={String(Boolean(embedded))}
+      data-has-session-summary={String(sessionSummary !== undefined)}
+      data-session-worktree-path={
+        sessionWorktreePath === null
+          ? 'null'
+          : (sessionWorktreePath ?? 'undefined')
+      }
     >
       ChatPane: {title ?? sessionId}
     </div>
@@ -263,6 +273,33 @@ describe('EventInboxSidePane embedded reporters and provider defaults', () => {
     unmount();
     expect(onLiveSessionChange).toHaveBeenLastCalledWith(null);
     expect(onLiveSessionChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('forwards only the card worktree and never a session summary to ChatPane', () => {
+    const worktreeCard: SessionCard = {
+      ...card,
+      worktree: {
+        slug: 'wt-1',
+        path: '/repo/alpha/.qwen/worktrees/wt-1',
+        branch: 'HEAD',
+      },
+    };
+    const first = render(pane({ cardOverride: worktreeCard }));
+    const chatPane = first.getByTestId('mock-chat-pane');
+    expect(chatPane.getAttribute('data-session-id')).toBe('sess-1');
+    expect(chatPane.getAttribute('data-has-session-summary')).toBe('false');
+    expect(chatPane.getAttribute('data-session-worktree-path')).toBe(
+      '/repo/alpha/.qwen/worktrees/wt-1',
+    );
+    first.unmount();
+
+    const second = render(pane());
+    expect(
+      second
+        .getByTestId('mock-chat-pane')
+        .getAttribute('data-session-worktree-path'),
+    ).toBe('undefined');
+    second.unmount();
   });
 
   it('reports standalone cards as standalone live sessions without a workspace path', () => {

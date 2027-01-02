@@ -561,6 +561,24 @@ it('threads sessionWorkflowEnabled to its chat pane', () => {
   expect(latestChatPaneProps.current?.sessionWorkflowEnabled).toBe(true);
 });
 
+it('resolves its own checkout instead of inheriting a parent worktree', () => {
+  connection.sessionId = 'side-session-1';
+  connection.displayName = 'Side task';
+  connection.status = 'connected';
+  transcript.blocks = [{ kind: 'user' }];
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+
+  act(() => {
+    renderSideTask({ workspaceCwd: '/repo' });
+  });
+
+  expect(latestChatPaneProps.current?.workspaceCwd).toBe('/repo');
+  expect(latestChatPaneProps.current?.sessionWorktreePath).toBeUndefined();
+  expect(latestChatPaneProps.current?.sessionSummary).toBeUndefined();
+});
+
 it('names a restored empty side task from its first prompt', async () => {
   connection.sessionId = 'side-session-1';
   connection.displayName = 'Side task';
