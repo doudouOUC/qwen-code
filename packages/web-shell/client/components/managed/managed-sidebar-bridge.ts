@@ -35,6 +35,7 @@ import {
   formatPersonalWorkerTooltip,
 } from './compute-nodes/personal-worker-workspace-meta';
 import { useWorkerWorkspaceMessages } from './compute-nodes/worker-workspace-messages';
+import type { ManagedSidebarActionQueueSnapshot } from './use-managed-action-queue';
 
 export const MANAGED_WORKSPACE_FILTER_PREFIX = 'managed:';
 export const MANAGED_NAVIGATION_SEARCH_DEBOUNCE_MS = 300;
@@ -140,6 +141,7 @@ export interface ManagedSidebarSnapshot {
     readonly sessionId: string;
     readonly title: string;
   }>;
+  readonly actionQueue?: ManagedSidebarActionQueueSnapshot;
 }
 
 export function collectManagedSearchHits(
@@ -878,6 +880,8 @@ export interface ManagedSidebarHostFilters {
   readonly archivedSearchQuery: string;
   readonly archivedWorkspaceFilter: string;
   readonly useActionSheet: boolean;
+  readonly actionQueueEnabled?: boolean;
+  readonly actionQueueFiltered?: boolean;
   readonly workspaceReorder?: ManagedSidebarHostReorder;
 }
 
@@ -1135,6 +1139,7 @@ export function useManagedSidebarBridge({
   activeSessionTitle,
   artifactLibraryAvailable,
   sessionTitles,
+  actionQueue,
 }: {
   sessions: readonly ManagedAgentSessionSummary[];
   unfilteredSessions: readonly ManagedAgentSessionSummary[];
@@ -1160,6 +1165,7 @@ export function useManagedSidebarBridge({
     readonly sessionId: string;
     readonly title: string;
   }>;
+  actionQueue?: ManagedSidebarActionQueueSnapshot;
 }) {
   const [knownWorkspaces, setKnownWorkspaces] = useState<
     ManagedAgentWorkspace[]
@@ -1355,6 +1361,7 @@ export function useManagedSidebarBridge({
         ? { artifactLibraryAvailable }
         : {}),
       ...(sessionTitles !== undefined ? { sessionTitles } : {}),
+      ...(actionQueue !== undefined ? { actionQueue } : {}),
     });
   }, [
     hasCallback,
@@ -1374,6 +1381,7 @@ export function useManagedSidebarBridge({
     activeSessionTitle,
     artifactLibraryAvailable,
     sessionTitles,
+    actionQueue,
   ]);
   const filter = sidebarHostFilters?.workspaceFilter ?? 'all';
   const managedWorkspaceFilterId =
@@ -1463,6 +1471,8 @@ export function useManagedSidebarHostSync({
     archivedSearchQuery,
     archivedWorkspaceFilter,
     useActionSheet,
+    actionQueueEnabled,
+    actionQueueFiltered,
     workspaceReorder,
     onWorkspaceRemoved,
   } = filters;
@@ -1508,6 +1518,8 @@ export function useManagedSidebarHostSync({
       archivedSearchQuery,
       archivedWorkspaceFilter,
       useActionSheet,
+      ...(actionQueueEnabled !== undefined ? { actionQueueEnabled } : {}),
+      ...(actionQueueFiltered !== undefined ? { actionQueueFiltered } : {}),
       ...(reorderCanReorder !== undefined &&
       reorderDragging !== undefined &&
       reorderOrderKeys !== undefined
@@ -1534,6 +1546,8 @@ export function useManagedSidebarHostSync({
     archivedSearchQuery,
     archivedWorkspaceFilter,
     useActionSheet,
+    actionQueueEnabled,
+    actionQueueFiltered,
     reorderCanReorder,
     reorderDragging,
     reorderOrderKeys,

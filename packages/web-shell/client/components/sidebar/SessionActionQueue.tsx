@@ -101,7 +101,7 @@ export interface SessionActionQueueProps {
   coverage: 'loading' | 'partial' | 'complete' | 'error';
   onSelect: (row: SessionActionQueueRow) => void;
   onRetry?: () => void;
-  children: ReactNode;
+  children?: ReactNode;
 }
 
 const control =

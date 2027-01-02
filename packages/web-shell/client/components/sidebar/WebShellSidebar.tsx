@@ -122,6 +122,7 @@ import {
 } from './SidebarHealthStrips';
 import { useWorkspaceSessionPages } from './use-workspace-session-pages';
 import { SidebarSessionSurface } from './SidebarSessionSurface';
+import { useSessionActionView } from './SessionActionQueue';
 import { useSidebarActionQueue } from './use-sidebar-action-queue';
 import { type WebShellTheme } from '../../themeContext';
 import { useI18n } from '../../i18n';
@@ -8974,6 +8975,19 @@ export function WebShellSidebar({
       paletteNav: navInfo(projectFeaturesEnabled, primaryNavItems, footerItems),
     },
   );
+  const actionQueueSurfaceVisible =
+    sessionContent === undefined &&
+    !sectionView &&
+    sessionSource !== 'channel' &&
+    !selectionMode &&
+    !archivedExpanded &&
+    !searchOpen &&
+    !activityOpen &&
+    ((containerWidth ?? viewportWidth) > 760 || Boolean(mobileOpen)) &&
+    (railLayout
+      ? !homeHidden || homePreviewOpen
+      : !collapsed || collapsedSessionsOpen);
+  const actionQueueView = useSessionActionView(workspaceOrderScope);
   const {
     setManagedSearchSlot,
     setManagedHomeNode,
@@ -8997,6 +9011,11 @@ export function WebShellSidebar({
       archivedSearchQuery,
       archivedWorkspaceFilter,
       useActionSheet,
+      actionQueueEnabled:
+        actionQueueSurfaceVisible &&
+        !lockedWorkspaceCwd &&
+        actionQueueView.enabled,
+      actionQueueFiltered: actionQueueView.filter !== 'all',
       ...(dualSource
         ? {
             workspaceReorder: {
@@ -9706,21 +9725,14 @@ export function WebShellSidebar({
     <span className={styles.mobileDrawerClose}>{collapseControl}</span>
   );
   const actionQueue = useSidebarActionQueue({
-    visible:
-      sessionCatalogRequestsEnabled &&
-      workspaceQualifiedRestCoreEnabled &&
-      managedWorkspaces === undefined &&
-      !isManagedWorkspaceFilter(workspaceFilter) &&
-      !sectionView &&
-      sessionSource !== 'channel' &&
-      !selectionMode &&
-      !archivedExpanded &&
-      !searchOpen &&
-      !activityOpen &&
-      ((containerWidth ?? viewportWidth) > 760 || Boolean(mobileOpen)) &&
-      (railLayout
-        ? !homeHidden || homePreviewOpen
-        : !collapsed || collapsedSessionsOpen),
+    visible: actionQueueSurfaceVisible,
+    localEnabled:
+      sessionCatalogRequestsEnabled && workspaceQualifiedRestCoreEnabled,
+    view: actionQueueView,
+    managed:
+      managedWorkspaces !== undefined && !lockedWorkspaceCwd
+        ? managedSidebarSnapshot?.actionQueue
+        : undefined,
     client: workspace.client,
     daemonScope: workspaceOrderScope,
     workspaces:
@@ -9739,6 +9751,10 @@ export function WebShellSidebar({
     standaloneRefreshKey: standaloneRefreshKey + standaloneSessionsReloadToken,
     autofix: autofixPrCtx,
     currentIdentity: currentRowIdentity,
+    onDismissSurface: () => {
+      setHomePreviewOpen(false);
+      setCollapsedSessionsOpen(false);
+    },
     onSelect: async (session, current) => {
       setHomePreviewOpen(false);
       setCollapsedSessionsOpen(false);
