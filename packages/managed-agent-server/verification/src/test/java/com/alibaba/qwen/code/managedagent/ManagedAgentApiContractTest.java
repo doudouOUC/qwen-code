@@ -266,6 +266,11 @@ class ManagedAgentApiContractTest {
                             List.of("WebShellWorkspaceDiscoveryRequest")),
                     entry(com.alibaba.qwen.code.managedagent.api.WorkspaceFileController.DiscoveryResponse.class,
                             List.of("WebShellWorkspaceDiscovery")),
+                    entry(ApiModels.SessionGroupResponse.class, List.of("SessionGroup")),
+                    entry(ApiModels.SessionGroupCatalogResponse.class, List.of("SessionGroupCatalog")),
+                    entry(ApiModels.SessionGroupSingleResponse.class, List.of("SessionGroupSingle")),
+                    entry(ApiModels.SessionGroupDeleteResponse.class, List.of("SessionGroupDelete")),
+                    entry(ApiModels.SessionOrganizationResponse.class, List.of("SessionOrganization")),
                     entry(com.alibaba.qwen.code.managedagent.api.WorkspaceFileController.QueryRequest.class,
                             List.of("WebShellWorkspaceFileQueryRequest")),
                     entry(com.alibaba.qwen.code.managedagent.api.WorkspaceFileController.ReadRequest.class,
@@ -523,6 +528,126 @@ class ManagedAgentApiContractTest {
     // and only the admitted workspace-page exchange stubs it live.
     @MockitoBean
     private ToolPublicationArtifactReader artifactReader;
+
+    private void exchangeSessionOrganization(Map<String, String> drift, String workspaceTenant,
+            AuthenticatedTenantActor actor) throws Exception {
+        String emptyWebGroups = exchange(drift, "webShellListWorkspaceSessionGroups", 200,
+                post(WEB_SHELL + "/workspaces/session-groups/query")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"workspaceId\":\"ws-default\"}");
+        assertThat(json(emptyWebGroups).path("groups")).isEmpty();
+        exchange(drift, "webShellListWorkspaceSessionGroups", 401,
+                post(WEB_SHELL + "/workspaces/session-groups/query").header(TENANT, workspaceTenant),
+                "{\"workspaceId\":\"ws-default\"}");
+        exchange(drift, "webShellListWorkspaceSessionGroups", 404,
+                post(WEB_SHELL + "/workspaces/session-groups/query")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"workspaceId\":\"ws-unreadable\"}");
+
+        String createdWebGroup = exchange(drift, "webShellCreateWorkspaceSessionGroup", 200,
+                post(WEB_SHELL + "/workspaces/session-groups/create")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"workspaceId\":\"ws-default\",\"name\":\"Backend\",\"color\":\"blue\"}");
+        String webGroupId = json(createdWebGroup).at("/group/id").asText();
+        exchange(drift, "webShellCreateWorkspaceSessionGroup", 409,
+                post(WEB_SHELL + "/workspaces/session-groups/create")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"workspaceId\":\"ws-default\",\"name\":\"backend\",\"color\":\"green\"}");
+        exchange(drift, "webShellCreateWorkspaceSessionGroup", 400,
+                post(WEB_SHELL + "/workspaces/session-groups/create")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"workspaceId\":\"ws-default\",\"name\":\"Invalid\",\"color\":\"magenta\"}");
+
+        exchange(drift, "webShellUpdateWorkspaceSessionGroup", 200,
+                post(WEB_SHELL + "/workspaces/session-groups/update")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"workspaceId\":\"ws-default\",\"groupId\":\"" + webGroupId
+                        + "\",\"name\":\"Backend API\",\"color\":\"#3366ff\",\"order\":10}");
+        exchange(drift, "webShellUpdateWorkspaceSessionGroup", 404,
+                post(WEB_SHELL + "/workspaces/session-groups/update")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"workspaceId\":\"ws-default\",\"groupId\":\"grp_missing\",\"name\":\"Nope\"}");
+
+        String publicGroups = exchange(drift, "listWorkspaceSessionGroups", 200,
+                get("/v1/agents/workspaces/ws-default/session-groups")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                null);
+        assertThat(json(publicGroups).path("groups")).hasSize(1);
+
+        String createdPublicGroup = exchange(drift, "createWorkspaceSessionGroup", 201,
+                post("/v1/agents/workspaces/ws-default/session-groups")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"name\":\"Frontend\",\"color\":\"purple\"}");
+        String publicGroupId = json(createdPublicGroup).at("/group/id").asText();
+        exchange(drift, "updateWorkspaceSessionGroup", 200,
+                patch("/v1/agents/workspaces/ws-default/session-groups/" + publicGroupId)
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"name\":\"Frontend UI\",\"order\":20}");
+
+        String orgSessionId = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO ma_session (tenant_id, session_id, agent_id, status, gmt_create, gmt_modified,"
+                        + " workspace_id, workspace_generation, workspace_storage_id, cwd_relative,"
+                        + " context_config_ref, context_revision, workspace_config_ref, workspace_policy_ref,"
+                        + " tool_profile, creator_actor_key)"
+                        + " VALUES (?, ?, 'qwen-code', 'CLOSED', 1000, 1000, 'ws-default', 1, 'storage', '.',"
+                        + " ?, 1, 'config', 'policy', 'standard', ?)",
+                workspaceTenant, orgSessionId,
+                "sha256:" + DigestUtils.sha256Hex("config\u0000policy".getBytes(StandardCharsets.UTF_8)),
+                actor.actorId());
+        jdbc.update("INSERT INTO ma_event_stream (tenant_id, session_id, stream_kind, stream_id, gmt_modified)"
+                        + " VALUES (?, ?, 'SESSION', '', 1000)",
+                workspaceTenant, orgSessionId);
+
+        String webOrgUpdated = exchange(drift, "webShellUpdateSessionOrganization", 200,
+                post(WEB_SHELL + "/sessions/organization/update")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"sessionId\":\"" + orgSessionId + "\",\"isPinned\":true,\"groupId\":\"" + webGroupId + "\"}");
+        assertThat(json(webOrgUpdated).path("isPinned").asBoolean()).isTrue();
+        assertThat(json(webOrgUpdated).path("groupId").asText()).isEqualTo(webGroupId);
+        exchange(drift, "webShellUpdateSessionOrganization", 401,
+                post(WEB_SHELL + "/sessions/organization/update").header(TENANT, workspaceTenant),
+                "{\"sessionId\":\"" + orgSessionId + "\",\"isPinned\":false}");
+        exchange(drift, "webShellUpdateSessionOrganization", 400,
+                post(WEB_SHELL + "/sessions/organization/update")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"sessionId\":\"" + orgSessionId + "\",\"color\":\"#123456\"}");
+
+        String publicOrgUpdated = exchange(drift, "updateSessionOrganization", 200,
+                patch("/v1/agents/sessions/" + orgSessionId + "/organization")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"color\":\"green\"}");
+        assertThat(json(publicOrgUpdated).path("isPinned").asBoolean()).isTrue();
+        assertThat(json(publicOrgUpdated).path("color").asText()).isEqualTo("green");
+
+        String organizedWebList = exchange(drift, "webShellListSessions", 200,
+                post(WEB_SHELL + "/sessions/query")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"workspaceId\":\"ws-default\",\"view\":\"organized\",\"group\":\"pinned\",\"limit\":10}");
+        assertThat(json(organizedWebList).at("/data/0/sessionId").asText()).isEqualTo(orgSessionId);
+        assertThat(json(organizedWebList).at("/data/0/isPinned").asBoolean()).isTrue();
+        assertThat(json(organizedWebList).at("/data/0/capabilities/sessionOrganization").asBoolean()).isTrue();
+
+        String organizedPublicList = exchange(drift, "listSessions", 200,
+                get("/v1/agents/sessions")
+                        .header(TENANT, workspaceTenant).principal(actor)
+                        .param("workspace_id", "ws-default")
+                        .param("view", "organized")
+                        .param("group", "pinned")
+                        .param("limit", "10"),
+                null);
+        assertThat(json(organizedPublicList).at("/data/0/id").asText()).isEqualTo(orgSessionId);
+        assertThat(json(organizedPublicList).at("/data/0/is_pinned").asBoolean()).isTrue();
+        assertThat(json(organizedPublicList).at("/data/0/capabilities/session_organization").asBoolean()).isTrue();
+
+        exchange(drift, "webShellDeleteWorkspaceSessionGroup", 200,
+                post(WEB_SHELL + "/workspaces/session-groups/delete")
+                        .header(TENANT, workspaceTenant).principal(actor),
+                "{\"workspaceId\":\"ws-default\",\"groupId\":\"" + webGroupId + "\"}");
+        exchange(drift, "deleteWorkspaceSessionGroup", 200,
+                delete("/v1/agents/workspaces/ws-default/session-groups/" + publicGroupId)
+                        .header(TENANT, workspaceTenant).principal(actor),
+                null);
+    }
 
     private void exchangeApprovalOptions(Map<String, String> drift, String tenant) throws Exception {
         String request = "{\"agentId\":\"qwen-code\"}";
@@ -2014,9 +2139,10 @@ class ManagedAgentApiContractTest {
                         + " workspace_id, actor_id, role)"
                         + " VALUES (?, ?, ?, 'OPERATOR')", workspaceTenant,
                 "ws-unreadable", "other-actor".getBytes(StandardCharsets.UTF_8));
-        exchange(drift, "listWorkspaces", 200,
+        String publicWorkspacesBody = exchange(drift, "listWorkspaces", 200,
                 get("/v1/agents/workspaces").header(TENANT, workspaceTenant)
                         .principal(actor).param("limit", "1"), null);
+        assertThat(json(publicWorkspacesBody).at("/capabilities/session_organization").asBoolean()).isTrue();
         exchange(drift, "getWorkspace", 200,
                 get("/v1/agents/workspaces/ws-default")
                         .header(TENANT, workspaceTenant).principal(actor), null);
@@ -2059,6 +2185,7 @@ class ManagedAgentApiContractTest {
                         .header(TENANT, workspaceTenant).principal(actor),
                 "{\"limit\":1}");
         assertThat(json(webShellWorkspacesBody).at("/capabilities/workspaceOrder").asBoolean()).isTrue();
+        assertThat(json(webShellWorkspacesBody).at("/capabilities/sessionOrganization").asBoolean()).isTrue();
         String emptyOrderBody = exchange(drift, "webShellQueryWorkspaceOrder", 200,
                 post(WEB_SHELL + "/workspaces/order/query")
                         .header(TENANT, workspaceTenant).principal(actor),
@@ -2084,6 +2211,7 @@ class ManagedAgentApiContractTest {
                 post(WEB_SHELL + "/workspaces/order/query")
                         .header(TENANT, workspaceTenant),
                 "{}");
+        exchangeSessionOrganization(drift, workspaceTenant, actor);
         exchange(drift, "webShellGetWorkspace", 200,
                 post(WEB_SHELL + "/workspaces/get")
                         .header(TENANT, workspaceTenant).principal(actor),
@@ -4090,7 +4218,7 @@ class ManagedAgentApiContractTest {
             JsonNode capabilities = json("""
                     {"items":true,"snapshots":true,"artifacts":false,
                      "resync":true,"session_lifecycle":true,"tasks":true,"actions":false,"session_close":true,
-                     "session_archive":true,"session_unarchive":true,"session_delete":true,"context_compression":false,"btw":false,"recap":false}
+                     "session_archive":true,"session_unarchive":true,"session_delete":true,"context_compression":false,"btw":false,"recap":false,"session_organization":false}
                     """);
             assertThat(session.get("capabilities")).isEqualTo(capabilities);
             assertThat(session.get("replay_floor_sequence").asLong()).isZero();
@@ -4108,7 +4236,7 @@ class ManagedAgentApiContractTest {
                         .isEqualTo(session.get("last_event_id").asLong());
                 JsonNode webCapabilities = json("""
                                 {"tasks":true,"artifacts":false,"actions":false,"workspaceTurns":false,"sessionClose":true,
-                                 "sessionArchive":true,"sessionUnarchive":true,"sessionDelete":true,"cwdChange":false,"modelChange":false,"approvalModeChange":false,"inputAttachments":false,"rename":true,"contextCompression":false,"diagnostics":true,"actionQueryBatch":false,"btw":false,"recap":false,"clientFiles":false}
+                                 "sessionArchive":true,"sessionUnarchive":true,"sessionDelete":true,"cwdChange":false,"modelChange":false,"approvalModeChange":false,"inputAttachments":false,"rename":true,"contextCompression":false,"diagnostics":true,"actionQueryBatch":false,"btw":false,"recap":false,"clientFiles":false,"sessionOrganization":false}
                                 """);
                 assertThat(other.get("capabilities")).isEqualTo(webCapabilities);
             }

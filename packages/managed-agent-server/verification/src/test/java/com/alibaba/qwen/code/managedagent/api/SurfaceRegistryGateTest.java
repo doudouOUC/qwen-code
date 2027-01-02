@@ -110,6 +110,30 @@ class SurfaceRegistryGateTest {
     }
 
     @Test
+    void sessionOrganizationAndWorkspaceGroupsEnforceExpectedRuleClasses() {
+        assertThat(SurfaceRegistry.PUBLIC_SESSION_ORGANIZATION_UPDATE.ruleClass())
+                .isEqualTo(SurfaceRegistry.RuleClass.SESSION_PR_OPERATOR);
+        assertThat(SurfaceRegistry.WEBSHELL_SESSION_ORGANIZATION_UPDATE.ruleClass())
+                .isEqualTo(SurfaceRegistry.RuleClass.SESSION_PR_OPERATOR);
+        assertThat(SurfaceRegistry.PUBLIC_WORKSPACE_SESSION_GROUP_LIST.ruleClass())
+                .isEqualTo(SurfaceRegistry.RuleClass.WORKSPACE_INSTRUCTIONS_READER);
+        assertThat(SurfaceRegistry.WEBSHELL_WORKSPACE_SESSION_GROUP_LIST.ruleClass())
+                .isEqualTo(SurfaceRegistry.RuleClass.WORKSPACE_INSTRUCTIONS_READER);
+        assertThat(SurfaceRegistry.PUBLIC_WORKSPACE_SESSION_GROUP_CREATE.ruleClass())
+                .isEqualTo(SurfaceRegistry.RuleClass.WORKSPACE_INSTRUCTIONS_OPERATOR);
+        assertThat(SurfaceRegistry.WEBSHELL_WORKSPACE_SESSION_GROUP_CREATE.ruleClass())
+                .isEqualTo(SurfaceRegistry.RuleClass.WORKSPACE_INSTRUCTIONS_OPERATOR);
+        assertThat(SurfaceRegistry.PUBLIC_WORKSPACE_SESSION_GROUP_UPDATE.ruleClass())
+                .isEqualTo(SurfaceRegistry.RuleClass.WORKSPACE_INSTRUCTIONS_OPERATOR);
+        assertThat(SurfaceRegistry.WEBSHELL_WORKSPACE_SESSION_GROUP_UPDATE.ruleClass())
+                .isEqualTo(SurfaceRegistry.RuleClass.WORKSPACE_INSTRUCTIONS_OPERATOR);
+        assertThat(SurfaceRegistry.PUBLIC_WORKSPACE_SESSION_GROUP_DELETE.ruleClass())
+                .isEqualTo(SurfaceRegistry.RuleClass.WORKSPACE_INSTRUCTIONS_OPERATOR);
+        assertThat(SurfaceRegistry.WEBSHELL_WORKSPACE_SESSION_GROUP_DELETE.ruleClass())
+                .isEqualTo(SurfaceRegistry.RuleClass.WORKSPACE_INSTRUCTIONS_OPERATOR);
+    }
+
+    @Test
     void capabilityTwinsShareOneRuleClass() {
         Map<SurfaceRegistry.Capability, SurfaceRegistry.RuleClass> classes =
                 new EnumMap<>(SurfaceRegistry.Capability.class);

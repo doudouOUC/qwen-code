@@ -112,6 +112,10 @@ final class ManagedSessionRetirementStore {
         if (!clientFilesBindings.isEmpty()) {
             return true;
         }
+        if (jdbc.update("DELETE FROM ma_session_organization WHERE tenant_id=? AND session_id=?",
+                tenant, session) > 0) {
+            return true;
+        }
         if (jdbc.update("DELETE FROM ma_harness_request WHERE tenant_id=? AND session_id=? LIMIT ?",
                 tenant, session, limit) > 0) {
             return true;

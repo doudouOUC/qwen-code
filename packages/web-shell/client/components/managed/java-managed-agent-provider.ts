@@ -1622,6 +1622,8 @@ export function createJavaManagedAgentProvider(
                 artifactLibrary:
                   page.capabilities?.workspaceArtifactLibrary === true,
                 workspaceOrder: page.capabilities?.workspaceOrder === true,
+                sessionOrganization:
+                  page.capabilities?.sessionOrganization === true,
               };
             },
             async get(workspaceId, request) {
@@ -1901,6 +1903,51 @@ export function createJavaManagedAgentProvider(
       setCredential: (request, options) =>
         client.setWorkspaceGitHubCredential(request, options?.signal),
     },
+    organization: {
+      async updateSession(sessionId, patch, request) {
+        return client.updateSessionOrganization(
+          {
+            sessionId,
+            ...(patch.isPinned !== undefined
+              ? { isPinned: patch.isPinned }
+              : {}),
+            ...(patch.groupId !== undefined ? { groupId: patch.groupId } : {}),
+            ...(patch.color !== undefined ? { color: patch.color } : {}),
+          },
+          request.signal,
+        );
+      },
+      listGroups(workspaceId, request) {
+        return client.listWorkspaceSessionGroups(workspaceId, request.signal);
+      },
+      async createGroup(workspaceId, body, request) {
+        const result = await client.createWorkspaceSessionGroup(
+          { workspaceId, name: body.name, color: body.color },
+          request.signal,
+        );
+        return result.group;
+      },
+      async updateGroup(workspaceId, groupId, patch, request) {
+        const result = await client.updateWorkspaceSessionGroup(
+          {
+            workspaceId,
+            groupId,
+            ...(patch.name !== undefined ? { name: patch.name } : {}),
+            ...(patch.color !== undefined ? { color: patch.color } : {}),
+            ...(patch.order !== undefined ? { order: patch.order } : {}),
+          },
+          request.signal,
+        );
+        return result.group;
+      },
+      async deleteGroup(workspaceId, groupId, request) {
+        const result = await client.deleteWorkspaceSessionGroup(
+          { workspaceId, groupId },
+          request.signal,
+        );
+        return result.deleted;
+      },
+    },
     async listSessions(request) {
       const page = await client.listSessions(
         {
@@ -1908,6 +1955,9 @@ export function createJavaManagedAgentProvider(
           limit: request.limit,
           archiveState: request.archiveState,
           titleQuery: request.titleQuery,
+          workspaceId: request.workspaceId,
+          view: request.view,
+          group: request.group,
         },
         request.signal,
       );
@@ -2278,6 +2328,18 @@ function toSessionSummary(
     ...(queuedMessageCount !== undefined ? { queuedMessageCount } : {}),
     ...(hasRunningBackgroundTasks ? { hasRunningBackgroundTasks } : {}),
     ...(childSessionCount !== undefined ? { childSessionCount } : {}),
+    ...(typeof session.isPinned === 'boolean'
+      ? { isPinned: session.isPinned }
+      : {}),
+    ...(typeof session.pinnedAt === 'string' && session.pinnedAt
+      ? { pinnedAt: session.pinnedAt }
+      : {}),
+    ...(session.groupId !== undefined ? { groupId: session.groupId } : {}),
+    ...(session.color !== undefined ? { color: session.color } : {}),
+    ...(typeof session.organizationUpdatedAt === 'string' &&
+    session.organizationUpdatedAt
+      ? { organizationUpdatedAt: session.organizationUpdatedAt }
+      : {}),
     createdAt: session.createdAt,
     admittedAt: session.activeTurn?.submittedAt ?? session.createdAt,
     updatedAt: session.updatedAt,
@@ -2316,6 +2378,9 @@ function toSessionSummary(
         : {}),
       ...(session.capabilities?.clientFiles === true
         ? { clientFiles: true }
+        : {}),
+      ...(session.capabilities?.sessionOrganization === true
+        ? { sessionOrganization: true }
         : {}),
       ...(typeof session.capabilities?.foregroundShell === 'boolean'
         ? { foregroundShell: session.capabilities.foregroundShell }

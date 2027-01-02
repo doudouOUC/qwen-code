@@ -32,6 +32,7 @@ final class ManagedStoreAssembly {
     private final AgentStoreRows storeRows;
     private final AgentEventJournal eventJournal;
     private final AgentSessionQueries sessionQueries;
+    private final AgentSessionOrganizationQueries sessionOrganizationQueries;
     private final AgentSessionContentSearch sessionContentSearch;
     private final AgentMessageProjection messageProjection;
     private final MessageHandoffReader messageHandoffReader;
@@ -96,6 +97,7 @@ final class ManagedStoreAssembly {
         this.storeRows = new AgentStoreRows(harnessRules, jdbc, objectMapper, tracer, actionParkingMetrics);
         this.eventJournal = new AgentEventJournal(storeRows, jdbc, clock, eventPublisher, deltaMaterializeDelayMs);
         this.sessionQueries = new AgentSessionQueries(storeRows, worktreeFiles, jdbc, modelCatalog);
+        this.sessionOrganizationQueries = new AgentSessionOrganizationQueries(storeRows, worktreeFiles, jdbc);
         this.sessionContentSearch = new AgentSessionContentSearch(storeRows, worktreeFiles, jdbc, objectMapper, clock, objects);
         this.messageProjection = new AgentMessageProjection(eventJournal, storeRows, jdbc, objectMapper, clock, objects, properties, projectionTx);
         this.messageHandoffReader = new MessageHandoffReader(eventJournal, storeRows, messageProjection, jdbc, objectMapper);
@@ -132,6 +134,10 @@ final class ManagedStoreAssembly {
 
     AgentSessionQueries sessionQueries() {
         return sessionQueries;
+    }
+
+    AgentSessionOrganizationQueries sessionOrganizationQueries() {
+        return sessionOrganizationQueries;
     }
 
     AgentSessionContentSearch sessionContentSearch() {

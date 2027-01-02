@@ -183,9 +183,12 @@ public class PublicAgentController {
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") int limit,
             @RequestParam(name = "archive_state", required = false) String archiveState,
-            @RequestParam(name = "title_query", required = false) String titleQuery) {
+            @RequestParam(name = "title_query", required = false) String titleQuery,
+            @RequestParam(name = "workspace_id", required = false) String workspaceId,
+            @RequestParam(required = false) String view,
+            @RequestParam(required = false) String group) {
         return service.listPublicSessions(tenant.tenantId(), tenant.actorId(),
-                cursor, limit, archiveState, titleQuery);
+                cursor, limit, archiveState, titleQuery, workspaceId, view, group);
     }
 
     @GetMapping("/{sessionId}")

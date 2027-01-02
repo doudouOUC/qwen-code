@@ -348,9 +348,11 @@ export const CAPABILITY_PARITY: Record<ServeFeature, ParityRow> = {
   session_metadata: NO_MANAGED_EQUIVALENT(
     'Managed renames a Session and has no metadata bag',
   ),
-  session_organization: NO_MANAGED_EQUIVALENT(
-    'no Managed session organization route',
-  ),
+  session_organization: {
+    standing: 'managed',
+    evidence:
+      'surface:SESSION_ORGANIZATION_UPDATE,surface:WORKSPACE_SESSION_GROUP_LIST,surface:WORKSPACE_SESSION_GROUP_CREATE,surface:WORKSPACE_SESSION_GROUP_UPDATE,surface:WORKSPACE_SESSION_GROUP_DELETE',
+  },
   session_export: { standing: 'managed', evidence: 'surface:TRANSCRIPT_QUERY' },
   standalone_sessions_v1: NO_MANAGED_EQUIVALENT(
     'Managed has no standalone lane',

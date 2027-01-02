@@ -54,6 +54,7 @@ describe('managed chat capability map', () => {
       terminal: true,
       userShell: true,
       clientFiles: true,
+      sessionOrganization: true,
     };
     const keys: ManagedCapabilityKey[] = Object.keys(
       fixture,

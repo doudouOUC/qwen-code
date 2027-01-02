@@ -1,6 +1,8 @@
 package com.alibaba.qwen.code.managedagent.persistence;
 
 import com.alibaba.qwen.code.managedagent.contracts.session.SessionLifecycleStore.ContextCompressionState;
+import com.alibaba.qwen.code.managedagent.contracts.session.SessionQueryStore.OrganizedSessionCursor;
+import com.alibaba.qwen.code.managedagent.contracts.session.SessionQueryStore.OrganizedSessionPage;
 import com.alibaba.qwen.code.managedagent.contracts.telemetry.ActionParkingMetrics;
 import com.alibaba.qwen.code.managedagent.contracts.telemetry.TurnPhaseDiagnostics;
 import com.alibaba.qwen.code.managedagent.contracts.telemetry.TurnPhaseDiagnosticsPage;
@@ -52,6 +54,7 @@ import java.util.Set;
 class ManagedAgentReadEntries {
     private final AgentSessionCommands sessionCommands;
     private final AgentSessionQueries sessionQueries;
+    private final AgentSessionOrganizationQueries sessionOrganizationQueries;
     private final AgentSessionContentSearch sessionContentSearch;
     private final AgentEventJournal eventJournal;
     private final AgentMessageProjection messageProjection;
@@ -67,6 +70,7 @@ class ManagedAgentReadEntries {
     ManagedAgentReadEntries(ManagedStoreAssembly assembly) {
         this.sessionCommands = assembly.sessionCommands();
         this.sessionQueries = assembly.sessionQueries();
+        this.sessionOrganizationQueries = assembly.sessionOrganizationQueries();
         this.sessionContentSearch = assembly.sessionContentSearch();
         this.eventJournal = assembly.eventJournal();
         this.messageProjection = assembly.messageProjection();
@@ -168,6 +172,13 @@ class ManagedAgentReadEntries {
     public SessionPage listSessions(String tenantId, String actorId,
             Long beforeCreatedAt, String beforeSessionId, int limit, String archiveState, String titleQuery) {
         return sessionQueries.listSessions(tenantId, actorId, beforeCreatedAt, beforeSessionId, limit, archiveState, titleQuery);
+    }
+
+    public OrganizedSessionPage listOrganizedSessions(String tenantId, String actorId,
+            OrganizedSessionCursor cursor, int limit, String archiveState, String titleQuery,
+            String workspaceId, String view, String group) {
+        return sessionOrganizationQueries.listOrganizedSessions(tenantId, actorId,
+                cursor, limit, archiveState, titleQuery, workspaceId, view, group);
     }
 
     public SessionSearchResult searchSessions(String tenantId, String actorId,

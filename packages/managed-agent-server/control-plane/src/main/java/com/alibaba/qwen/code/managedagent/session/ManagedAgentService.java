@@ -12,6 +12,8 @@ import com.alibaba.qwen.code.managedagent.contracts.session.DelegationOrigin;
 import com.alibaba.qwen.code.managedagent.contracts.session.ReplayCursorExpired;
 import com.alibaba.qwen.code.managedagent.contracts.session.SessionAdmissionStore.CreationDeadlockException;
 import com.alibaba.qwen.code.managedagent.contracts.session.SessionCreationCommand;
+import com.alibaba.qwen.code.managedagent.contracts.session.SessionQueryStore.OrganizedSessionCursor;
+import com.alibaba.qwen.code.managedagent.contracts.session.SessionQueryStore.OrganizedSessionPage;
 import com.alibaba.qwen.code.managedagent.contracts.session.TurnOverrides;
 import com.alibaba.qwen.code.managedagent.contracts.session.UserMessagePolicy;
 import com.alibaba.qwen.code.managedagent.contracts.telemetry.ManagedTracer;
@@ -79,6 +81,8 @@ import com.alibaba.qwen.code.managedagent.model.StoreModels.SessionSummaryMetric
 import com.alibaba.qwen.code.managedagent.model.StoreModels.TurnPage;
 import com.alibaba.qwen.code.managedagent.model.StoreModels.TurnSummary;
 import com.alibaba.qwen.code.managedagent.repository.ManagedArtifactReader;
+import com.alibaba.qwen.code.managedagent.repository.ManagedSessionOrganizationStore;
+import com.alibaba.qwen.code.managedagent.repository.ManagedSessionOrganizationStore.SessionOrganizationRecord;
 import com.alibaba.qwen.code.managedagent.repository.ManagedSessionPrStore;
 import com.alibaba.qwen.code.managedagent.repository.ManagedWorkspaceRegistry;
 import com.alibaba.qwen.code.managedagent.repository.SessionWorktreeStore;
@@ -173,6 +177,8 @@ public class ManagedAgentService implements UserMessagePolicy {
     @Autowired(required = false)
     private WorkspaceGitCapabilities gitCapabilities;
     private ManagedSessionPrStore sessionPrStore;
+    private ManagedSessionOrganizationStore sessionOrganizationStore;
+    private ManagedSessionOrganizationService sessionOrganizations;
     private SessionImportService sessionImports;
     private ExtensionPackages extensionPackages;
 
@@ -296,6 +302,16 @@ public class ManagedAgentService implements UserMessagePolicy {
     @Autowired(required = false)
     public void setSessionPrStore(ManagedSessionPrStore value) {
         this.sessionPrStore = value;
+    }
+
+    @Autowired(required = false)
+    public void setSessionOrganizationStore(ManagedSessionOrganizationStore value) {
+        this.sessionOrganizationStore = value;
+    }
+
+    @Autowired(required = false)
+    public void setSessionOrganizations(@Lazy ManagedSessionOrganizationService value) {
+        this.sessionOrganizations = value;
     }
 
     @Autowired(required = false)
@@ -1796,7 +1812,7 @@ public class ManagedAgentService implements UserMessagePolicy {
                             digests.digest(Map.of("sessionId", sessionId,
                                     "title", title)))) {
                 return new SessionMutationResult<>(publicSession(
-                        asLastVisible(session)), true);
+                        asLastVisible(session), actorId), true);
             }
         }
         // The fresh-key half answers a tombstone 404, as every other
@@ -1834,7 +1850,7 @@ public class ManagedAgentService implements UserMessagePolicy {
             }
         }
         return new SessionMutationResult<>(publicSession(
-                asLastVisible(result.session())), result.replayed());
+                asLastVisible(result.session()), actorId), result.replayed());
     }
 
     // An archived Session stays closed, so unarchive needs neither the
@@ -1844,7 +1860,7 @@ public class ManagedAgentService implements UserMessagePolicy {
         var result = unarchive(tenantId, actorId, idempotencyKey, sessionId);
         SessionRecord session = result.replayed()
                 ? asLastVisible(result.session()) : result.session();
-        return new SessionMutationResult<>(publicSession(session),
+        return new SessionMutationResult<>(publicSession(session, actorId),
                 result.replayed());
     }
 
@@ -1899,7 +1915,7 @@ public class ManagedAgentService implements UserMessagePolicy {
             String sessionId) {
         SessionRecord session = requireReadableSession(tenantId, actorId, sessionId);
         var recovery = recoveryServices == null ? null : recoveryServices.getIfAvailable();
-        return publicSession(session).withRecovery(recovery == null
+        return publicSession(session, actorId).withRecovery(recovery == null
                 ? null : recovery.projection(session, actorId));
     }
 
@@ -1910,7 +1926,7 @@ public class ManagedAgentService implements UserMessagePolicy {
      */
     public PublicSession getPublicSessionMetadata(String tenantId, String actorId,
             String sessionId) {
-        return publicSession(requireReadableSession(tenantId, actorId, sessionId));
+        return publicSession(requireReadableSession(tenantId, actorId, sessionId), actorId);
     }
 
     public WebShellSession getWebShellSession(String tenantId, String actorId,
@@ -1934,19 +1950,40 @@ public class ManagedAgentService implements UserMessagePolicy {
 
     public PublicList<PublicSession> listPublicSessions(String tenantId,
             String actorId, String cursor, int requestedLimit) {
-        return listPublicSessions(tenantId, actorId, cursor, requestedLimit, null, null);
+        return listPublicSessions(tenantId, actorId, cursor, requestedLimit, null, null, null, null, null);
     }
 
     public PublicList<PublicSession> listPublicSessions(String tenantId,
             String actorId, String cursor, int requestedLimit, String requestedArchiveState,
             String requestedTitleQuery) {
+        return listPublicSessions(tenantId, actorId, cursor, requestedLimit,
+                requestedArchiveState, requestedTitleQuery, null, null, null);
+    }
+
+    public PublicList<PublicSession> listPublicSessions(String tenantId,
+            String actorId, String cursor, int requestedLimit, String requestedArchiveState,
+            String requestedTitleQuery, String requestedWorkspaceId, String requestedView,
+            String requestedGroup) {
         String archiveState = archiveState(requestedArchiveState);
         String titleQuery = titleQuery(requestedTitleQuery);
+        String workspaceId = listWorkspaceId(requestedWorkspaceId);
+        String view = sessionView(requestedView);
+        String group = sessionGroupFilter(requestedGroup, view);
         int limit = limit(requestedLimit);
-        SessionCursor decoded = decodeCursor(cursor, archiveState, titleQuery);
-        SessionPage page = filteredSessions(tenantId, actorId, decoded, limit, archiveState, titleQuery);
-        return new PublicList<>("list", publicSessions(page.sessions(), page.worktrees()), page.hasMore(),
-                nextSessionCursor(page, archiveState, titleQuery));
+        if (workspaceId == null && view == null && group == null) {
+            SessionCursor decoded = decodeCursor(cursor, archiveState, titleQuery);
+            SessionPage page = filteredSessions(tenantId, actorId, decoded, limit, archiveState, titleQuery);
+            return new PublicList<>("list", publicSessions(page.sessions(), actorId, page.worktrees()), page.hasMore(),
+                    nextSessionCursor(page, archiveState, titleQuery));
+        }
+        String effectiveWorkspaceId = resolveGroupFilterWorkspace(tenantId, actorId, workspaceId, group);
+        OrganizedSessionCursor decoded = decodeOrganizedCursor(cursor, archiveState, titleQuery,
+                workspaceId, view, group);
+        OrganizedSessionPage organized = store.listOrganizedSessions(tenantId, actorId, decoded, limit,
+                archiveState, titleQuery, effectiveWorkspaceId, view, group);
+        SessionPage page = organized.page();
+        return new PublicList<>("list", publicSessions(page.sessions(), actorId, page.worktrees()), page.hasMore(),
+                nextOrganizedCursor(organized, archiveState, titleQuery, workspaceId, view, group));
     }
 
     public WebShellPage<WebShellSession> listWebShellSessions(
@@ -1963,14 +2000,37 @@ public class ManagedAgentService implements UserMessagePolicy {
     public WebShellPage<WebShellSession> listWebShellSessions(
             String tenantId, String actorId, String cursor, int requestedLimit,
             String requestedArchiveState, String requestedTitleQuery) {
+        return listWebShellSessions(tenantId, actorId, cursor, requestedLimit,
+                requestedArchiveState, requestedTitleQuery, null, null, null);
+    }
+
+    public WebShellPage<WebShellSession> listWebShellSessions(
+            String tenantId, String actorId, String cursor, int requestedLimit,
+            String requestedArchiveState, String requestedTitleQuery,
+            String requestedWorkspaceId, String requestedView, String requestedGroup) {
         String archiveState = archiveState(requestedArchiveState);
         String titleQuery = titleQuery(requestedTitleQuery);
+        String workspaceId = listWorkspaceId(requestedWorkspaceId);
+        String view = sessionView(requestedView);
+        String group = sessionGroupFilter(requestedGroup, view);
         int limit = limit(requestedLimit);
-        SessionCursor decoded = decodeCursor(cursor, archiveState, titleQuery);
-        SessionPage page = filteredSessions(tenantId, actorId, decoded, limit, archiveState, titleQuery);
+        if (workspaceId == null && view == null && group == null) {
+            SessionCursor decoded = decodeCursor(cursor, archiveState, titleQuery);
+            SessionPage page = filteredSessions(tenantId, actorId, decoded, limit, archiveState, titleQuery);
+            return new WebShellPage<>(webShellSessions(page.sessions(), actorId, page.worktrees(),
+                    runtimeWarmer instanceof SessionListPlacement placement ? placement : null, false),
+                    nextSessionCursor(page, archiveState, titleQuery), page.hasMore());
+        }
+        String effectiveWorkspaceId = resolveGroupFilterWorkspace(tenantId, actorId, workspaceId, group);
+        OrganizedSessionCursor decoded = decodeOrganizedCursor(cursor, archiveState, titleQuery,
+                workspaceId, view, group);
+        OrganizedSessionPage organized = store.listOrganizedSessions(tenantId, actorId, decoded, limit,
+                archiveState, titleQuery, effectiveWorkspaceId, view, group);
+        SessionPage page = organized.page();
         return new WebShellPage<>(webShellSessions(page.sessions(), actorId, page.worktrees(),
                 runtimeWarmer instanceof SessionListPlacement placement ? placement : null, false),
-                nextSessionCursor(page, archiveState, titleQuery), page.hasMore());
+                nextOrganizedCursor(organized, archiveState, titleQuery, workspaceId, view, group),
+                page.hasMore());
     }
 
     public WebShellSessionSearchResponse searchWebShellSessions(
@@ -2252,13 +2312,13 @@ public class ManagedAgentService implements UserMessagePolicy {
     }
 
     /** A page assembled from grouped batch reads instead of per-row ones. */
-    private List<PublicSession> publicSessions(List<SessionRecord> sessions) {
-        return publicSessions(sessions, sessions.isEmpty() ? Map.of() : store.findSessionWorktrees(
+    private List<PublicSession> publicSessions(List<SessionRecord> sessions, String actorId) {
+        return publicSessions(sessions, actorId, sessions.isEmpty() ? Map.of() : store.findSessionWorktrees(
                 sessions.getFirst().tenantId(), sessions.stream().filter(session -> session.workspace() != null)
                         .map(SessionRecord::sessionId).toList()));
     }
 
-    private List<PublicSession> publicSessions(List<SessionRecord> sessions,
+    private List<PublicSession> publicSessions(List<SessionRecord> sessions, String actorId,
             Map<String, SessionWorktreeStore.Descriptor> worktrees) {
         if (sessions.isEmpty()) {
             return List.of();
@@ -2293,16 +2353,51 @@ public class ManagedAgentService implements UserMessagePolicy {
                 ? Set.of() : store.externalPackageChildAdmissions(tenantId, rootChildCandidates);
         Map<ContextBinding, Boolean> externalPackageAllowed =
                 externalPackageAllowed(sessions, externalPackageAdmissions);
+        Map<String, SessionOrganizationRecord> organizations = sessionOrganizationStore == null
+                ? Map.of() : sessionOrganizationStore.findSessionOrganizations(tenantId, ids);
+        boolean validActor = isValidActor(tenantId, actorId);
+        Set<String> writableOrganizationWorkspaces = Set.of();
+        if (sessionOrganizationStore != null && validActor) {
+            Set<String> boundWorkspaces = sessions.stream()
+                    .map(SessionRecord::workspace)
+                    .filter(Objects::nonNull)
+                    .map(ContextBinding::getWorkspaceId)
+                    .collect(Collectors.toSet());
+            if (!boundWorkspaces.isEmpty()) {
+                Map<String, ManagedWorkspaceRegistry.ReadableGrant> grants =
+                        submitterGrants(tenantId, actorId, boundWorkspaces);
+                writableOrganizationWorkspaces = organizationWritableWorkspaces(tenantId, actorId, grants);
+            }
+        }
+        Set<String> organizationWritableWorkspaces = writableOrganizationWorkspaces;
         return sessions.stream()
-                .map(session -> publicSession(session, approvals.get(session.sessionId()),
-                        activeTurns.get(session.sessionId()),
-                        coveredSequences.getOrDefault(session.sessionId(), 0L),
-                        retention(session, closed), compressions.getOrDefault(session.sessionId(),
-                                new AgentStateStore.ContextCompressionState(0, null)), worktrees.get(session.sessionId()),
-                        publicChildAgentsSupported,
-                        childLineages.containsKey(session.sessionId()),
-                        externalPackageAdmissions.contains(session.sessionId()),
-                        externalPackageAllowed))
+                .map(session -> {
+                    boolean canOrganize = sessionOrganizationStore != null
+                            && session.deletedAt() == null
+                            && validActor
+                            && (session.workspace() == null
+                                    || organizationWritableWorkspaces.contains(session.workspace().getWorkspaceId()));
+                    PublicSession projected = publicSession(session, approvals.get(session.sessionId()),
+                            activeTurns.get(session.sessionId()),
+                            coveredSequences.getOrDefault(session.sessionId(), 0L),
+                            retention(session, closed), compressions.getOrDefault(session.sessionId(),
+                                    new AgentStateStore.ContextCompressionState(0, null)), worktrees.get(session.sessionId()),
+                            publicChildAgentsSupported,
+                            childLineages.containsKey(session.sessionId()),
+                            externalPackageAdmissions.contains(session.sessionId()),
+                            externalPackageAllowed,
+                            sessionOrganizationStore != null ? canOrganize : null);
+                    if (sessionOrganizationStore == null) {
+                        return projected;
+                    }
+                    SessionOrganizationRecord org = organizations.get(session.sessionId());
+                    return projected.withOrganization(
+                            org != null && org.isPinned(),
+                            org == null ? null : ManagedSessionOrganizationService.formatIsoTimestamp(org.pinnedAt()),
+                            org == null ? null : org.groupId(),
+                            org == null ? null : org.color(),
+                            org == null ? null : ManagedSessionOrganizationService.formatIsoTimestamp(org.updatedAt()));
+                })
                 .toList();
     }
 
@@ -2325,15 +2420,15 @@ public class ManagedAgentService implements UserMessagePolicy {
                                         && List.of("CLOSED", "ARCHIVED").contains(session.status()));
     }
 
-    private PublicSession publicSession(SessionRecord session) {
-        return publicSessions(List.of(session)).getFirst();
+    private PublicSession publicSession(SessionRecord session, String actorId) {
+        return publicSessions(List.of(session), actorId).getFirst();
     }
 
     private PublicSession publicSession(SessionRecord session, WebShellApprovalSelection approval,
             TurnSummary activeTurn, long snapshotCoveredSequence,
             boolean retention, AgentStateStore.ContextCompressionState compression, SessionWorktreeStore.Descriptor worktree,
             boolean publicChildAgentsSupported, boolean childSession, boolean externalPackageChildAdmission,
-            Map<ContextBinding, Boolean> externalPackageAllowed) {
+            Map<ContextBinding, Boolean> externalPackageAllowed, Boolean sessionOrganizationCapability) {
         Map<String, Object> metadata = session.title() == null ? Map.of()
                 : Map.of("title", session.title());
         // Every route these capabilities gate reads through
@@ -2376,7 +2471,8 @@ public class ManagedAgentService implements UserMessagePolicy {
                                 && ready(worktree) && store.workspaceFilesEnabled() && compression.available() && harness.supportsContextCompression(),
                         childAgentsCapability(session, worktree, publicChildAgentsSupported, childSession,
                                 externalPackageChildAdmission, externalPackageAllowed),
-                        supportsSideQueries(session), supportsSideQueries(session)),
+                        supportsSideQueries(session), supportsSideQueries(session),
+                        sessionOrganizationCapability),
                 publicWorkspace(session, worktree), compression.available() ? compression.compactionRevision() : null,
                 compression.operationId(), null, null, session.memoryStoreId(), session.ownerOnly() ? true : null)
                 .withWorktree(worktree);
@@ -2430,6 +2526,8 @@ public class ManagedAgentService implements UserMessagePolicy {
         Map<String, WebShellModelContext> modelContexts = store.findModelContexts(tenantId, boundIds);
         Map<String, List<WebShellSessionPr>> sessionPrs = sessionPrStore == null
                 ? Map.of() : sessionPrStore.findSessionPrs(tenantId, ids);
+        Map<String, SessionOrganizationRecord> sessionOrganizationsById = sessionOrganizationStore == null
+                ? Map.of() : sessionOrganizationStore.findSessionOrganizations(tenantId, ids);
         boolean modelSelectionSupported = !boundIds.isEmpty() && harness.supportsModelSelection()
                 && !store.modelOptions(tenantId, actorId, harness.supportsHostModelCatalog(),
                         harness.supportsModelReasoning()).isEmpty();
@@ -2452,16 +2550,27 @@ public class ManagedAgentService implements UserMessagePolicy {
         candidateIds.addAll(contextShaped);
         sessions.stream().filter(session -> mayCompressShape(session, worktrees.get(session.sessionId())))
                 .map(SessionRecord::sessionId).forEach(candidateIds::add);
-        Set<String> grantWorkspaces = candidateIds.isEmpty() ? Set.of()
+        Set<String> grantWorkspaces = candidateIds.isEmpty() ? new HashSet<>()
                 : sessions.stream()
                         .filter(session -> candidateIds.contains(
                                 session.sessionId()))
                         .map(session -> session.workspace().getWorkspaceId())
-                        .collect(Collectors.toSet());
+                        .collect(Collectors.toCollection(HashSet::new));
+        if (sessionOrganizationStore != null && actorId != null && !actorId.isEmpty()) {
+            sessions.stream()
+                    .map(SessionRecord::workspace)
+                    .filter(Objects::nonNull)
+                    .map(ContextBinding::getWorkspaceId)
+                    .forEach(grantWorkspaces::add);
+        }
         Map<String, ManagedWorkspaceRegistry.ReadableGrant> grants =
                 grantWorkspaces.isEmpty() || actorId == null
                         || actorId.isEmpty() ? Map.of()
                         : submitterGrants(tenantId, actorId, grantWorkspaces);
+        boolean validActor = isValidActor(tenantId, actorId);
+        Set<String> organizationWritableWorkspaces = sessionOrganizationStore == null || !validActor
+                        ? Set.of()
+                        : organizationWritableWorkspaces(tenantId, actorId, grants);
         // The admission conjunct this mirrors: the caller's role above,
         // and the creator-keyed execution facts of each candidate Session,
         // batched exactly like the close state — skipped when the grant
@@ -2537,7 +2646,12 @@ public class ManagedAgentService implements UserMessagePolicy {
                 .map(session -> {
                     SessionSummaryMetrics metrics = summaryMetrics.getOrDefault(
                             session.sessionId(), SessionSummaryMetrics.EMPTY);
-                    return webShellSession(session, hints.get(session.sessionId()),
+                    boolean canOrganize = sessionOrganizationStore != null
+                            && session.deletedAt() == null
+                            && validActor
+                            && (session.workspace() == null
+                                    || organizationWritableWorkspaces.contains(session.workspace().getWorkspaceId()));
+                    WebShellSession projected = webShellSession(session, hints.get(session.sessionId()),
                             latestTurns.get(session.sessionId()),
                             webShellEnvironment(environmentEvents.get(session.sessionId()),
                                     detail && workerEnvironments != null ? workerEnvironments.detail(session) : Map.of()),
@@ -2562,12 +2676,23 @@ public class ManagedAgentService implements UserMessagePolicy {
                             childLineages.containsKey(session.sessionId()),
                             externalPackageAdmissions.contains(session.sessionId()),
                             planModeSupported.contains(session.sessionId()),
-                            externalPackageAllowed, nonLocalFilePreviews, retryClockNow)
+                            externalPackageAllowed, nonLocalFilePreviews, retryClockNow,
+                            sessionOrganizationStore != null ? canOrganize : null)
                             .withPrs(sessionPrs.get(session.sessionId()))
                             .withSummaryMetrics(
                                     "ACTIVE".equals(session.status()) ? metrics.queuedMessageCount() : null,
                                     "ACTIVE".equals(session.status()) && metrics.hasRunningBackgroundTasks(),
                                     metrics.childSessionCount());
+                    if (sessionOrganizationStore == null) {
+                        return projected;
+                    }
+                    SessionOrganizationRecord org = sessionOrganizationsById.get(session.sessionId());
+                    return projected.withOrganization(
+                            org != null && org.isPinned(),
+                            org == null ? null : ManagedSessionOrganizationService.formatIsoTimestamp(org.pinnedAt()),
+                            org == null ? null : org.groupId(),
+                            org == null ? null : org.color(),
+                            org == null ? null : ManagedSessionOrganizationService.formatIsoTimestamp(org.updatedAt()));
                 })
                 .toList();
     }
@@ -2599,7 +2724,8 @@ public class ManagedAgentService implements UserMessagePolicy {
             WebShellApprovalSelection approvalSelection, boolean approvalSupported, SessionWorktreeStore.Descriptor worktree,
             boolean publicChildAgentsSupported, boolean childSession, boolean externalPackageChildAdmission,
             boolean planModeSupported, Map<ContextBinding, Boolean> externalPackageAllowed,
-            Map<String, Boolean> nonLocalFilePreviews, long retryClockNow) {
+            Map<String, Boolean> nonLocalFilePreviews, long retryClockNow,
+            Boolean sessionOrganizationCapability) {
         boolean visible = session.deletedAt() == null;
         boolean publicChild = session.publicChildAgentsVersion() == 1 && childSession;
         maySubmit = maySubmit && !publicChild;
@@ -2703,7 +2829,8 @@ public class ManagedAgentService implements UserMessagePolicy {
                         // requires a bound Workspace), so the capability must not
                         // advertise it there.
                         session.workspace() != null && maySubmit && supportsClientFiles(session),
-                        componentTimingsEnabled.getAsBoolean() && visible ? Boolean.TRUE : null),
+                        componentTimingsEnabled.getAsBoolean() && visible ? Boolean.TRUE : null,
+                        sessionOrganizationCapability),
                 session.workspace() != null || session.agentDefinitionDigest() != null
                         ? approvalSelection == null ? session.approvalMode() : approvalSelection.mode() : null,
                 modelContext, modelSelection, approvalSelection == null ? null : approvalSelection.revision(),
@@ -3456,6 +3583,164 @@ public class ManagedAgentService implements UserMessagePolicy {
                     "Limit must be between 1 and 1000.");
         }
         return requested;
+    }
+
+    private static boolean isValidActor(String tenantId, String actorId) {
+        if (StringUtils.isBlank(actorId)) {
+            return false;
+        }
+        try {
+            ManagedWorkspaceRegistry.actorKey(tenantId, actorId);
+            return true;
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
+    }
+
+    private Set<String> organizationWritableWorkspaces(String tenantId, String actorId,
+            Map<String, ManagedWorkspaceRegistry.ReadableGrant> grants) {
+        if (grants.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> writable = new HashSet<>();
+        for (Map.Entry<String, ManagedWorkspaceRegistry.ReadableGrant> entry : grants.entrySet()) {
+            String wsId = entry.getKey();
+            if (entry.getValue().canCreateSession()) {
+                writable.add(wsId);
+            } else {
+                try {
+                    ManagedWorkspaceRegistry.WorkspaceSummary summary =
+                            workspaces.findReadable(tenantId, actorId, wsId);
+                    if (summary != null
+                            && !"REMOVED".equalsIgnoreCase(summary.state())
+                            && workspaces.accessOf(tenantId, actorId, wsId).atLeast(WorkspaceAccess.OPERATOR)) {
+                        writable.add(wsId);
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    // Unencodable actor ID has no write grant.
+                }
+            }
+        }
+        return writable;
+    }
+
+    private String resolveGroupFilterWorkspace(String tenantId, String actorId,
+            String workspaceId, String group) {
+        if (group == null || "all".equals(group) || "pinned".equals(group) || "ungrouped".equals(group)) {
+            return workspaceId;
+        }
+        if (sessionOrganizations == null) {
+            throw new ManagedAgentException(404, "group_not_found", "Group not found: " + group);
+        }
+        return sessionOrganizations.resolveAuthorizedGroupFilter(tenantId, actorId, workspaceId, group);
+    }
+
+    private static String listWorkspaceId(String requested) {
+        if (StringUtils.isBlank(requested)) {
+            return null;
+        }
+        String trimmed = requested.trim();
+        if (trimmed.length() > 128) {
+            throw new ManagedAgentException(400, "invalid_workspace_filter",
+                    "Workspace filter must not exceed 128 characters.");
+        }
+        return trimmed;
+    }
+
+    private static String sessionView(String requested) {
+        if (requested == null || requested.isEmpty()) {
+            return null;
+        }
+        if ("organized".equals(requested)) {
+            return "organized";
+        }
+        throw new ManagedAgentException(400, "invalid_session_view", "`view` must be \"organized\".");
+    }
+
+    private static String sessionGroupFilter(String requested, String view) {
+        if (requested == null || requested.isEmpty()) {
+            return null;
+        }
+        if (!"organized".equals(view)) {
+            throw new ManagedAgentException(400, "invalid_session_group_filter",
+                    "`group` requires `view=organized`.");
+        }
+        if (requested.length() > 256) {
+            throw new ManagedAgentException(400, "invalid_session_group_filter",
+                    "Session group filter is invalid.");
+        }
+        return requested;
+    }
+
+    private static String organizedCursorPrefix(String archiveState, String titleQuery,
+            String workspaceId, String view, String group) {
+        String filterDigest = DigestUtils.sha256Hex(
+                archiveState + "\0" + titleQuery + "\0"
+                        + (workspaceId == null ? "" : workspaceId) + "\0"
+                        + (view == null ? "" : view) + "\0"
+                        + (group == null ? "" : group));
+        return "v4:" + filterDigest + ":";
+    }
+
+    private static String nextOrganizedCursor(OrganizedSessionPage organized,
+            String archiveState, String titleQuery, String workspaceId, String view, String group) {
+        if (!organized.page().hasMore() || organized.nextCursor() == null) {
+            return null;
+        }
+        OrganizedSessionCursor next = organized.nextCursor();
+        String prefix = organizedCursorPrefix(archiveState, titleQuery, workspaceId, view, group);
+        if (next.createdAt() == null || next.sessionId() == null) {
+            return encodeCursor(prefix + next.section() + ":START");
+        }
+        return encodeCursor(prefix + next.section() + ":" + next.createdAt() + ":" + next.sessionId());
+    }
+
+    private static OrganizedSessionCursor decodeOrganizedCursor(String cursor,
+            String archiveState, String titleQuery, String workspaceId, String view, String group) {
+        if (StringUtils.isBlank(cursor)) {
+            return null;
+        }
+        try {
+            String decoded = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
+            String prefix = organizedCursorPrefix(archiveState, titleQuery, workspaceId, view, group);
+            if (!decoded.startsWith(prefix)) {
+                throw new IllegalArgumentException();
+            }
+            String rest = decoded.substring(prefix.length());
+            int firstSep = rest.indexOf(':');
+            if (firstSep <= 0 || firstSep == rest.length() - 1) {
+                throw new IllegalArgumentException();
+            }
+            String section = rest.substring(0, firstSep);
+            if (!"A".equals(section) && !"P".equals(section) && !"U".equals(section)) {
+                throw new IllegalArgumentException();
+            }
+            if (view == null && !"A".equals(section)) {
+                throw new IllegalArgumentException();
+            }
+            if ("organized".equals(view) && "A".equals(section)) {
+                throw new IllegalArgumentException();
+            }
+            if ("pinned".equals(group) && !"P".equals(section)) {
+                throw new IllegalArgumentException();
+            }
+            String tail = rest.substring(firstSep + 1);
+            if ("START".equals(tail)) {
+                if (!"U".equals(section)) {
+                    throw new IllegalArgumentException();
+                }
+                return new OrganizedSessionCursor(section, null, null);
+            }
+            int secondSep = tail.indexOf(':');
+            if (secondSep <= 0 || secondSep == tail.length() - 1) {
+                throw new IllegalArgumentException();
+            }
+            long createdAt = Long.parseLong(tail.substring(0, secondSep));
+            String sessionId = tail.substring(secondSep + 1);
+            return new OrganizedSessionCursor(section, createdAt, sessionId);
+        } catch (IllegalArgumentException error) {
+            throw new ManagedAgentException(400, "invalid_cursor", "Session cursor is invalid.");
+        }
     }
 
     private static String nextSessionCursor(SessionPage page, String archiveState, String titleQuery) {

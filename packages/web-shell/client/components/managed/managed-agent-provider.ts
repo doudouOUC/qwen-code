@@ -553,6 +553,53 @@ export type ManagedSessionWorktree =
 export type ManagedSessionWorktreeOptions =
   components['schemas']['WebShellSessionWorktreeOptions'];
 
+export type ManagedSessionGroupPresetColor =
+  | 'red'
+  | 'orange'
+  | 'yellow'
+  | 'green'
+  | 'blue'
+  | 'purple';
+export type ManagedSessionGroup = components['schemas']['SessionGroup'];
+export type ManagedSessionGroupCatalog =
+  components['schemas']['SessionGroupCatalog'];
+export type ManagedSessionOrganization =
+  components['schemas']['SessionOrganization'];
+
+export interface ManagedSessionOrganizationPatch {
+  readonly isPinned?: boolean;
+  readonly groupId?: string | null;
+  readonly color?: ManagedSessionGroupPresetColor | null;
+}
+
+export interface ManagedSessionOrganizationProvider {
+  updateSession(
+    sessionId: string,
+    patch: ManagedSessionOrganizationPatch,
+    options: ManagedAgentRequestOptions,
+  ): Promise<ManagedSessionOrganization>;
+  listGroups(
+    workspaceId: string,
+    options: ManagedAgentRequestOptions,
+  ): Promise<ManagedSessionGroupCatalog>;
+  createGroup(
+    workspaceId: string,
+    request: { name: string; color: string },
+    options: ManagedAgentRequestOptions,
+  ): Promise<ManagedSessionGroup>;
+  updateGroup(
+    workspaceId: string,
+    groupId: string,
+    patch: { name?: string; color?: string; order?: number },
+    options: ManagedAgentRequestOptions,
+  ): Promise<ManagedSessionGroup>;
+  deleteGroup(
+    workspaceId: string,
+    groupId: string,
+    options: ManagedAgentRequestOptions,
+  ): Promise<boolean>;
+}
+
 export interface ManagedAgentSessionSummary {
   sessionId: string;
   workerEnvironment?: {
@@ -575,6 +622,11 @@ export interface ManagedAgentSessionSummary {
   queuedMessageCount?: number;
   hasRunningBackgroundTasks?: boolean;
   childSessionCount?: number;
+  isPinned?: boolean;
+  pinnedAt?: string;
+  groupId?: string | null;
+  color?: ManagedSessionGroupPresetColor | null;
+  organizationUpdatedAt?: string;
   pendingApproval?: boolean;
   pendingQuestion?: boolean;
   approvalMode?: ManagedApprovalMode;
@@ -633,6 +685,7 @@ export interface ManagedAgentSessionSummary {
     terminal?: boolean | null;
     userShell?: boolean | null;
     clientFiles?: boolean;
+    sessionOrganization?: boolean;
   };
   failure?: { code: string; message: string };
   recovery?: ManagedSessionRecovery;
@@ -811,6 +864,7 @@ export type ManagedModelHealthSnapshot =
 
 export interface ManagedAgentProvider {
   readonly status?: ManagedStatusProvider;
+  readonly organization?: ManagedSessionOrganizationProvider;
   readonly sideQueries?: import('./managed-side-query-types').ManagedSideQueriesProvider;
   readonly diagnostics?: ManagedDiagnosticsProvider;
   readonly userMessages?: {
@@ -1231,6 +1285,7 @@ export interface ManagedAgentProvider {
       githubPrListCache?: boolean;
       artifactLibrary?: boolean;
       workspaceOrder?: boolean;
+      sessionOrganization?: boolean;
     }>;
     get(
       workspaceId: string,
@@ -1428,6 +1483,9 @@ export interface ManagedAgentProvider {
     options: ManagedAgentRequestOptions & {
       archiveState?: 'unarchived' | 'archived' | 'all';
       titleQuery?: string;
+      workspaceId?: string;
+      view?: 'organized';
+      group?: string;
       limit?: number;
       cursor?: string;
     },

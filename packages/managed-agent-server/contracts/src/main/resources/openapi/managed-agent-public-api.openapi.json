@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Qwen Managed Agent Public and WebShell API",
-    "version": "1.202.1",
+    "version": "1.203.0",
     "description": "Canonical first-release contract for the public Managed Agent resources and the WebShell adapter. Implemented routes and fields describe the current matching Server, Broker, Harness and WebShell build. Partial entries have remaining implementation or contract-test work; planned entries are not current server capabilities and must be excluded from production SDKs. REST Turn submission and cancellation return the durable operation identifier and its persisted admission and delivery state. Session-list cursors are bound to the normalized archive state and title query. Earlier development API shapes, checkpoints and database catalogs are unsupported; initialize fresh state for this build. Runtime feature capabilities and deployment policy still govern optional execution modes. Public conversation history reads directly from mutable message projections; persisted conversation snapshots and fixed-content paging are no longer provided. Retained removed MCP-management entries stay in the response snapshot: only non-removed entries count toward the 32-server selection capacity, so the servers array may exceed 32 while preserving tombstones."
   },
   "servers": [{ "url": "/" }],
@@ -798,9 +798,7 @@
             "description": "SSH registration capability and authorized machine display names.",
             "headers": {
               "X-Request-Id": { "$ref": "#/components/headers/RequestId" },
-              "Cache-Control": {
-                "schema": { "type": "string", "const": "no-store" }
-              }
+              "Cache-Control": { "$ref": "#/components/headers/NoStore" }
             },
             "content": {
               "application/json": {
@@ -2435,6 +2433,32 @@
         }
       }
     },
+    "/api/agent/web-shell/v1/sessions/organization/update": {
+      "post": {
+        "tags": ["WebShell"],
+        "operationId": "webShellUpdateSessionOrganization",
+        "x-qwen-implementation-status": "implemented",
+        "description": "Update session pinning, group, or color.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebShellSessionOrganizationUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SessionOrgRes" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
     "/api/agent/web-shell/v1/sessions/rename": {
       "post": {
         "tags": ["WebShell"],
@@ -3620,12 +3644,7 @@
             "schema": { "type": "string" }
           },
           { "$ref": "#/components/parameters/IdempotencyKey" },
-          {
-            "name": "packageDigest",
-            "in": "query",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
-          },
+          { "$ref": "#/components/parameters/PackageDigest" },
           {
             "name": "manifest",
             "in": "query",
@@ -3756,9 +3775,7 @@
               }
             },
             "headers": {
-              "Cache-Control": {
-                "schema": { "type": "string", "const": "no-store" }
-              }
+              "Cache-Control": { "$ref": "#/components/headers/NoStore" }
             }
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
@@ -3810,9 +3827,7 @@
             "description": "Validated canonical directory on the selected Linux or macOS node.",
             "headers": {
               "X-Request-Id": { "$ref": "#/components/headers/RequestId" },
-              "Cache-Control": {
-                "schema": { "type": "string", "const": "no-store" }
-              }
+              "Cache-Control": { "$ref": "#/components/headers/NoStore" }
             },
             "content": {
               "application/json": {
@@ -4676,9 +4691,7 @@
             "description": "Latest durable state of the original actor-owned registration.",
             "headers": {
               "X-Request-Id": { "$ref": "#/components/headers/RequestId" },
-              "Cache-Control": {
-                "schema": { "type": "string", "const": "no-store" }
-              }
+              "Cache-Control": { "$ref": "#/components/headers/NoStore" }
             },
             "content": {
               "application/json": {
@@ -4716,9 +4729,7 @@
           "200": {
             "description": "Normalized actor-scoped Managed Workspace presentation order.",
             "headers": {
-              "Cache-Control": {
-                "schema": { "type": "string", "const": "no-store" }
-              }
+              "Cache-Control": { "$ref": "#/components/headers/NoStore" }
             },
             "content": {
               "application/json": {
@@ -4755,9 +4766,7 @@
           "200": {
             "description": "Persisted normalized actor-scoped Managed Workspace presentation order.",
             "headers": {
-              "Cache-Control": {
-                "schema": { "type": "string", "const": "no-store" }
-              }
+              "Cache-Control": { "$ref": "#/components/headers/NoStore" }
             },
             "content": {
               "application/json": {
@@ -4775,6 +4784,108 @@
             "description": "workspace_order_conflict when a concurrent removal of this actor's saved order raced the write so the retry could not persist it; nothing is persisted and the request can be retried. Concurrent saves do not conflict: the last completed save wins and returns 200."
           },
           "413": { "$ref": "#/components/responses/PayloadTooLarge" }
+        }
+      }
+    },
+    "/api/agent/web-shell/v1/workspaces/session-groups/query": {
+      "post": {
+        "tags": ["WebShell"],
+        "operationId": "webShellListWorkspaceSessionGroups",
+        "x-qwen-implementation-status": "implemented",
+        "description": "List custom session groups for a Workspace.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebShellSessionGroupQueryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SessionGroupCatalogRes" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/agent/web-shell/v1/workspaces/session-groups/create": {
+      "post": {
+        "tags": ["WebShell"],
+        "operationId": "webShellCreateWorkspaceSessionGroup",
+        "x-qwen-implementation-status": "implemented",
+        "description": "Create a custom session group in a Workspace.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebShellSessionGroupCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SessionGroupRes" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/agent/web-shell/v1/workspaces/session-groups/update": {
+      "post": {
+        "tags": ["WebShell"],
+        "operationId": "webShellUpdateWorkspaceSessionGroup",
+        "x-qwen-implementation-status": "implemented",
+        "description": "Update a custom session group in a Workspace.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebShellSessionGroupUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SessionGroupRes" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/agent/web-shell/v1/workspaces/session-groups/delete": {
+      "post": {
+        "tags": ["WebShell"],
+        "operationId": "webShellDeleteWorkspaceSessionGroup",
+        "x-qwen-implementation-status": "implemented",
+        "description": "Delete a custom session group and clear groupId on its Sessions.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebShellSessionGroupDeleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SessionGroupDeleteRes" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
     },
@@ -4834,9 +4945,7 @@
             "description": "Durable registration operation; repeated requests retain the original identity.",
             "headers": {
               "X-Request-Id": { "$ref": "#/components/headers/RequestId" },
-              "Cache-Control": {
-                "schema": { "type": "string", "const": "no-store" }
-              }
+              "Cache-Control": { "$ref": "#/components/headers/NoStore" }
             },
             "content": {
               "application/json": {
@@ -5695,6 +5804,24 @@
             "required": false,
             "description": "Case-insensitive literal title substring, with surrounding whitespace stripped. Empty means no title filter; %, _ and backslash are literal characters. The cursor is bound to the stripped query.",
             "schema": { "type": "string", "maxLength": 512 }
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "maxLength": 128 }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["organized"] }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "maxLength": 256 }
           }
         ],
         "responses": {
@@ -6246,14 +6373,7 @@
       }
     },
     "/v1/agents/sessions/{sessionId}/component-timings": {
-      "parameters": [
-        {
-          "name": "sessionId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string", "format": "uuid" }
-        }
-      ],
+      "parameters": [{ "$ref": "#/components/parameters/SessionIdUuid" }],
       "get": {
         "description": "Process-local bounded in-memory inter-component span timing breakdown and recent turn trace references for a readable Session. Returns availability=disabled with empty arrays when session component timings collection is turned off.",
         "x-qwen-implementation-status": "implemented",
@@ -6756,12 +6876,7 @@
     "/v1/agents/sessions/{sessionId}/extensions/operations/{operationId}": {
       "parameters": [
         { "$ref": "#/components/parameters/SessionId" },
-        {
-          "name": "operationId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string", "format": "uuid" }
-        }
+        { "$ref": "#/components/parameters/OperationIdUuid" }
       ],
       "get": {
         "tags": ["Public Resources"],
@@ -6785,12 +6900,7 @@
     "/v1/agents/sessions/{sessionId}/extensions/operations/{operationId}/continue": {
       "parameters": [
         { "$ref": "#/components/parameters/SessionId" },
-        {
-          "name": "operationId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string", "format": "uuid" }
-        }
+        { "$ref": "#/components/parameters/OperationIdUuid" }
       ],
       "post": {
         "tags": ["Public Resources"],
@@ -6814,12 +6924,7 @@
     "/v1/agents/sessions/{sessionId}/extensions/operations/{operationId}/recover-previous": {
       "parameters": [
         { "$ref": "#/components/parameters/SessionId" },
-        {
-          "name": "operationId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string", "format": "uuid" }
-        }
+        { "$ref": "#/components/parameters/OperationIdUuid" }
       ],
       "post": {
         "tags": ["Public Resources"],
@@ -6857,14 +6962,7 @@
           "409": { "$ref": "#/components/responses/Conflict" },
           "413": { "$ref": "#/components/responses/PayloadTooLarge" }
         },
-        "parameters": [
-          {
-            "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          }
-        ]
+        "parameters": [{ "$ref": "#/components/parameters/SessionIdUuid" }]
       }
     },
     "/v1/agents/sessions/{sessionId}/extensions/skills/imports": {
@@ -6885,12 +6983,7 @@
           "413": { "$ref": "#/components/responses/PayloadTooLarge" }
         },
         "parameters": [
-          {
-            "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          },
+          { "$ref": "#/components/parameters/SessionIdUuid" },
           { "$ref": "#/components/parameters/IdempotencyKey" }
         ],
         "requestBody": {
@@ -6920,14 +7013,7 @@
           "409": { "$ref": "#/components/responses/Conflict" },
           "413": { "$ref": "#/components/responses/PayloadTooLarge" }
         },
-        "parameters": [
-          {
-            "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          }
-        ],
+        "parameters": [{ "$ref": "#/components/parameters/SessionIdUuid" }],
         "requestBody": {
           "required": true,
           "content": {
@@ -7116,12 +7202,7 @@
     "/v1/agents/sessions/{sessionId}/mcp-management/commands/{operationId}": {
       "parameters": [
         { "$ref": "#/components/parameters/SessionId" },
-        {
-          "name": "operationId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string", "format": "uuid" }
-        }
+        { "$ref": "#/components/parameters/OperationIdUuid" }
       ],
       "get": {
         "tags": ["Public Resources"],
@@ -7330,12 +7411,7 @@
           }
         },
         "parameters": [
-          {
-            "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          },
+          { "$ref": "#/components/parameters/SessionIdUuid" },
           { "$ref": "#/components/parameters/IdempotencyKey" }
         ]
       },
@@ -7360,12 +7436,7 @@
           "409": { "$ref": "#/components/responses/Conflict" }
         },
         "parameters": [
-          {
-            "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          },
+          { "$ref": "#/components/parameters/SessionIdUuid" },
           { "name": "cursor", "in": "query", "schema": { "type": "string" } },
           {
             "name": "limit",
@@ -7401,14 +7472,7 @@
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" }
         },
-        "parameters": [
-          {
-            "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          }
-        ]
+        "parameters": [{ "$ref": "#/components/parameters/SessionIdUuid" }]
       }
     },
     "/v1/agents/sessions/{sessionId}/side-queries/{queryId}": {
@@ -7426,12 +7490,7 @@
           "409": { "$ref": "#/components/responses/Conflict" }
         },
         "parameters": [
-          {
-            "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          },
+          { "$ref": "#/components/parameters/SessionIdUuid" },
           {
             "name": "queryId",
             "in": "path",
@@ -7456,12 +7515,7 @@
           "409": { "$ref": "#/components/responses/Conflict" }
         },
         "parameters": [
-          {
-            "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          },
+          { "$ref": "#/components/parameters/SessionIdUuid" },
           {
             "name": "queryId",
             "in": "path",
@@ -7486,12 +7540,7 @@
           "409": { "$ref": "#/components/responses/Conflict" }
         },
         "parameters": [
-          {
-            "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          },
+          { "$ref": "#/components/parameters/SessionIdUuid" },
           {
             "name": "queryId",
             "in": "path",
@@ -7512,9 +7561,7 @@
           "200": {
             "description": "User-visible Session Skill metadata.",
             "headers": {
-              "Cache-Control": {
-                "schema": { "type": "string", "const": "no-store" }
-              }
+              "Cache-Control": { "$ref": "#/components/headers/NoStore" }
             },
             "content": {
               "application/json": {
@@ -7793,6 +7840,33 @@
         }
       }
     },
+    "/v1/agents/sessions/{sessionId}/organization": {
+      "parameters": [{ "$ref": "#/components/parameters/SessionId" }],
+      "patch": {
+        "tags": ["Public Sessions"],
+        "operationId": "updateSessionOrganization",
+        "x-qwen-implementation-status": "implemented",
+        "description": "Update session pinning, group, or color.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionOrganizationUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SessionOrgRes" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
     "/v1/agents/sessions/{sessionId}/unarchive": {
       "parameters": [{ "$ref": "#/components/parameters/SessionId" }],
       "post": {
@@ -8000,14 +8074,7 @@
       }
     },
     "/v1/agents/workspaces/{workspaceId}/extensions": {
-      "parameters": [
-        {
-          "name": "workspaceId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string" }
-        }
-      ],
+      "parameters": [{ "$ref": "#/components/parameters/WorkspaceId" }],
       "get": {
         "tags": ["Public Resources"],
         "operationId": "listWorkspaceExtensionPackages",
@@ -8043,12 +8110,7 @@
         },
         "parameters": [
           { "$ref": "#/components/parameters/IdempotencyKey" },
-          {
-            "name": "packageDigest",
-            "in": "query",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
-          },
+          { "$ref": "#/components/parameters/PackageDigest" },
           {
             "name": "manifest",
             "in": "query",
@@ -8113,12 +8175,7 @@
             "required": false,
             "schema": { "type": "string", "pattern": "^ext_[a-f0-9-]{36}$" }
           },
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string" }
-          }
+          { "$ref": "#/components/parameters/WorkspaceId" }
         ],
         "requestBody": {
           "required": true,
@@ -8167,12 +8224,7 @@
               }
             }
           },
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string" }
-          }
+          { "$ref": "#/components/parameters/WorkspaceId" }
         ],
         "requestBody": {
           "required": true,
@@ -8213,24 +8265,12 @@
             }
           }
         },
-        "parameters": [
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string" }
-          }
-        ]
+        "parameters": [{ "$ref": "#/components/parameters/WorkspaceId" }]
       }
     },
     "/v1/agents/workspaces/{workspaceId}/extensions/operations/{operationId}": {
       "parameters": [
-        {
-          "name": "workspaceId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string" }
-        },
+        { "$ref": "#/components/parameters/WorkspaceId" },
         {
           "name": "operationId",
           "in": "path",
@@ -8357,18 +8397,8 @@
     },
     "/v1/agents/workspaces/{workspaceId}/extensions/{extensionId}/packages/{packageDigest}": {
       "parameters": [
-        {
-          "name": "workspaceId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string" }
-        },
-        {
-          "name": "extensionId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string" }
-        },
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "$ref": "#/components/parameters/ExtensionId" },
         {
           "name": "packageDigest",
           "in": "path",
@@ -8420,18 +8450,8 @@
     },
     "/v1/agents/workspaces/{workspaceId}/extensions/{extensionId}/packages/{packageRevision}": {
       "parameters": [
-        {
-          "name": "workspaceId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string" }
-        },
-        {
-          "name": "extensionId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string" }
-        },
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "$ref": "#/components/parameters/ExtensionId" },
         {
           "name": "packageRevision",
           "in": "path",
@@ -8443,12 +8463,7 @@
             "maximum": 9007199254740991
           }
         },
-        {
-          "name": "packageDigest",
-          "in": "query",
-          "required": true,
-          "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
-        }
+        { "$ref": "#/components/parameters/PackageDigest" }
       ],
       "get": {
         "tags": ["Public Resources"],
@@ -8470,18 +8485,8 @@
     },
     "/v1/agents/workspaces/{workspaceId}/extensions/{extensionId}/packages/{packageRevision}/archive": {
       "parameters": [
-        {
-          "name": "workspaceId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string" }
-        },
-        {
-          "name": "extensionId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string" }
-        },
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "$ref": "#/components/parameters/ExtensionId" },
         {
           "name": "packageRevision",
           "in": "path",
@@ -8493,12 +8498,7 @@
             "maximum": 9007199254740991
           }
         },
-        {
-          "name": "packageDigest",
-          "in": "query",
-          "required": true,
-          "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
-        }
+        { "$ref": "#/components/parameters/PackageDigest" }
       ],
       "get": {
         "tags": ["Public Resources"],
@@ -8540,47 +8540,22 @@
           "503": { "$ref": "#/components/responses/Unavailable" }
         },
         "parameters": [
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string" }
-          },
-          {
-            "name": "extensionId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string" }
-          },
+          { "$ref": "#/components/parameters/WorkspaceId" },
+          { "$ref": "#/components/parameters/ExtensionId" },
           {
             "name": "packageRevision",
             "in": "path",
             "required": true,
             "schema": { "type": "integer", "minimum": 1 }
           },
-          {
-            "name": "packageDigest",
-            "in": "query",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
-          }
+          { "$ref": "#/components/parameters/PackageDigest" }
         ]
       }
     },
     "/v1/agents/workspaces/{workspaceId}/extensions/{extensionId}/settings": {
       "parameters": [
-        {
-          "name": "workspaceId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string" }
-        },
-        {
-          "name": "extensionId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string" }
-        }
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "$ref": "#/components/parameters/ExtensionId" }
       ],
       "get": {
         "tags": ["Public Resources"],
@@ -8629,14 +8604,7 @@
       }
     },
     "/v1/agents/workspaces/{workspaceId}/instructions": {
-      "parameters": [
-        {
-          "name": "workspaceId",
-          "in": "path",
-          "required": true,
-          "schema": { "type": "string" }
-        }
-      ],
+      "parameters": [{ "$ref": "#/components/parameters/WorkspaceId" }],
       "get": {
         "tags": ["Public Resources"],
         "operationId": "getWorkspaceInstructions",
@@ -8697,15 +8665,96 @@
         }
       }
     },
-    "/v1/agents/workspaces/{workspaceId}/rules": {
+    "/v1/agents/workspaces/{workspaceId}/session-groups": {
+      "parameters": [{ "$ref": "#/components/parameters/WorkspaceId" }],
+      "get": {
+        "tags": ["Public Resources"],
+        "operationId": "listWorkspaceSessionGroups",
+        "x-qwen-implementation-status": "implemented",
+        "description": "List custom session groups for a Workspace.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/SessionGroupCatalogRes" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "post": {
+        "tags": ["Public Resources"],
+        "operationId": "createWorkspaceSessionGroup",
+        "x-qwen-implementation-status": "implemented",
+        "description": "Create a custom session group in a Workspace.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionGroupCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/SessionGroupRes" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/v1/agents/workspaces/{workspaceId}/session-groups/{groupId}": {
       "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" },
         {
-          "name": "workspaceId",
+          "name": "groupId",
           "in": "path",
           "required": true,
           "schema": { "type": "string" }
         }
       ],
+      "patch": {
+        "tags": ["Public Resources"],
+        "operationId": "updateWorkspaceSessionGroup",
+        "x-qwen-implementation-status": "implemented",
+        "description": "Update a custom session group in a Workspace.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionGroupUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SessionGroupRes" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      },
+      "delete": {
+        "tags": ["Public Resources"],
+        "operationId": "deleteWorkspaceSessionGroup",
+        "x-qwen-implementation-status": "implemented",
+        "description": "Delete a custom session group and clear groupId on its Sessions.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/SessionGroupDeleteRes" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/v1/agents/workspaces/{workspaceId}/rules": {
+      "parameters": [{ "$ref": "#/components/parameters/WorkspaceId" }],
       "get": {
         "tags": ["Public Resources"],
         "operationId": "getWorkspaceRules",
@@ -8768,14 +8817,7 @@
         "operationId": "sessionWorktreeQuery",
         "x-qwen-implementation-status": "implemented",
         "x-qwen-admission-rule": "session_worktree",
-        "parameters": [
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string" }
-          }
-        ],
+        "parameters": [{ "$ref": "#/components/parameters/WorkspaceId" }],
         "responses": {
           "200": {
             "description": "Session worktree result.",
@@ -8800,12 +8842,7 @@
         "x-qwen-implementation-status": "implemented",
         "x-qwen-admission-rule": "session_worktree",
         "parameters": [
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string" }
-          },
+          { "$ref": "#/components/parameters/WorkspaceId" },
           {
             "name": "cwd_relative",
             "in": "query",
@@ -8839,12 +8876,7 @@
         "x-qwen-implementation-status": "implemented",
         "x-qwen-admission-rule": "session_worktree",
         "parameters": [
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string" }
-          },
+          { "$ref": "#/components/parameters/WorkspaceId" },
           {
             "name": "worktreeId",
             "in": "path",
@@ -8878,12 +8910,7 @@
         "x-qwen-implementation-status": "implemented",
         "x-qwen-admission-rule": "session_worktree",
         "parameters": [
-          {
-            "name": "workspaceId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string" }
-          },
+          { "$ref": "#/components/parameters/WorkspaceId" },
           {
             "name": "worktreeId",
             "in": "path",
@@ -9372,6 +9399,36 @@
         "in": "path",
         "required": true,
         "schema": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "WorkspaceId": {
+        "name": "workspaceId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string" }
+      },
+      "SessionIdUuid": {
+        "name": "sessionId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "ExtensionId": {
+        "name": "extensionId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string" }
+      },
+      "OperationIdUuid": {
+        "name": "operationId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "PackageDigest": {
+        "name": "packageDigest",
+        "in": "query",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
       }
     },
     "headers": {
@@ -9382,7 +9439,8 @@
       "RequestId": {
         "schema": { "type": "string", "maxLength": 128 },
         "description": "Trace-only correlation identifier; never an idempotency key."
-      }
+      },
+      "NoStore": { "schema": { "type": "string", "const": "no-store" } }
     },
     "responses": {
       "BadRequest": {
@@ -9984,6 +10042,50 @@
             }
           }
         }
+      },
+      "SessionOrgRes": {
+        "description": "Session organization state.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/NoStore" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/SessionOrganization" }
+          }
+        }
+      },
+      "SessionGroupCatalogRes": {
+        "description": "Workspace session group catalog.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/NoStore" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/SessionGroupCatalog" }
+          }
+        }
+      },
+      "SessionGroupRes": {
+        "description": "Session group.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/NoStore" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/SessionGroupSingle" }
+          }
+        }
+      },
+      "SessionGroupDeleteRes": {
+        "description": "Session group deletion outcome.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/NoStore" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/SessionGroupDelete" }
+          }
+        }
       }
     },
     "schemas": {
@@ -10166,11 +10268,7 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9._:-]{1,128}$"
           },
-          "catalog_revision": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
+          "catalog_revision": { "$ref": "#/components/schemas/SafePosInt" },
           "definition_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
         }
       },
@@ -10184,11 +10282,7 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9._:-]{1,128}$"
           },
-          "server_revision": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
+          "server_revision": { "$ref": "#/components/schemas/SafePosInt" },
           "definition_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
         }
       },
@@ -10601,10 +10695,7 @@
         "required": ["expected_compaction_revision"],
         "properties": {
           "expected_compaction_revision": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 9007199254740991
+            "$ref": "#/components/schemas/SafeNonNegInt64"
           }
         },
         "x-qwen-implementation-status": "implemented"
@@ -10957,8 +11048,7 @@
             "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }]
           },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "coverageReasons": { "type": "array", "items": { "type": "string" } },
           "kind": { "type": "string", "const": "files" },
@@ -11172,22 +11262,14 @@
           "file"
         ],
         "properties": {
-          "sourceSequence": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
-          },
+          "sourceSequence": { "$ref": "#/components/schemas/DecimalString" },
           "availability": {
             "type": "string",
             "enum": ["available", "partial", "unsupported"]
           },
           "executionDurationMs": {
             "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^(0|[1-9][0-9]*)$",
-                "maxLength": 128
-              },
+              { "$ref": "#/components/schemas/DecimalString" },
               { "type": "null" }
             ]
           },
@@ -11215,41 +11297,25 @@
                   },
                   "modelLinesAdded": {
                     "anyOf": [
-                      {
-                        "type": "string",
-                        "pattern": "^(0|[1-9][0-9]*)$",
-                        "maxLength": 128
-                      },
+                      { "$ref": "#/components/schemas/DecimalString" },
                       { "type": "null" }
                     ]
                   },
                   "modelLinesRemoved": {
                     "anyOf": [
-                      {
-                        "type": "string",
-                        "pattern": "^(0|[1-9][0-9]*)$",
-                        "maxLength": 128
-                      },
+                      { "$ref": "#/components/schemas/DecimalString" },
                       { "type": "null" }
                     ]
                   },
                   "appliedLinesAdded": {
                     "anyOf": [
-                      {
-                        "type": "string",
-                        "pattern": "^(0|[1-9][0-9]*)$",
-                        "maxLength": 128
-                      },
+                      { "$ref": "#/components/schemas/DecimalString" },
                       { "type": "null" }
                     ]
                   },
                   "appliedLinesRemoved": {
                     "anyOf": [
-                      {
-                        "type": "string",
-                        "pattern": "^(0|[1-9][0-9]*)$",
-                        "maxLength": 128
-                      },
+                      { "$ref": "#/components/schemas/DecimalString" },
                       { "type": "null" }
                     ]
                   }
@@ -11280,69 +11346,28 @@
         ],
         "properties": {
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
-          "recorded": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
-          },
-          "unsupported": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
-          },
+          "recorded": { "$ref": "#/components/schemas/DecimalString" },
+          "unsupported": { "$ref": "#/components/schemas/DecimalString" },
           "executionDurationMs": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
+            "$ref": "#/components/schemas/DecimalString"
           },
           "executionDurationSamples": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
+            "$ref": "#/components/schemas/DecimalString"
           },
-          "fileSamples": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
-          },
-          "modelDiffSamples": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
-          },
+          "fileSamples": { "$ref": "#/components/schemas/DecimalString" },
+          "modelDiffSamples": { "$ref": "#/components/schemas/DecimalString" },
           "appliedDiffSamples": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
+            "$ref": "#/components/schemas/DecimalString"
           },
-          "modelLinesAdded": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
-          },
-          "modelLinesRemoved": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
-          },
-          "appliedLinesAdded": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
-          },
+          "modelLinesAdded": { "$ref": "#/components/schemas/DecimalString" },
+          "modelLinesRemoved": { "$ref": "#/components/schemas/DecimalString" },
+          "appliedLinesAdded": { "$ref": "#/components/schemas/DecimalString" },
           "appliedLinesRemoved": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
+            "$ref": "#/components/schemas/DecimalString"
           },
-          "partial": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
-          }
+          "partial": { "$ref": "#/components/schemas/DecimalString" }
         }
       },
       "ManagedActivityMetrics": {
@@ -11461,8 +11486,7 @@
             "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }]
           },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "coverageReasons": { "type": "array", "items": { "type": "string" } },
           "kind": { "type": "string", "const": "skills" },
@@ -11668,9 +11692,7 @@
             }
           },
           "measurementStartSequence": {
-            "type": "string",
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "maxLength": 128
+            "$ref": "#/components/schemas/DecimalString"
           }
         }
       },
@@ -11733,8 +11755,7 @@
             "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }]
           },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "coverageReasons": { "type": "array", "items": { "type": "string" } },
           "kind": { "type": "string", "const": "tools" },
@@ -11771,26 +11792,22 @@
           "attemptId": { "type": "string" },
           "turnId": { "type": "string" },
           "model": { "type": "string" },
-          "observedAt": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
+          "observedAt": { "$ref": "#/components/schemas/SafeNonNegInt" },
           "inputTokens": {
             "anyOf": [
-              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "$ref": "#/components/schemas/SafeNonNegInt" },
               { "type": "null" }
             ]
           },
           "cachedTokens": {
             "anyOf": [
-              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "$ref": "#/components/schemas/SafeNonNegInt" },
               { "type": "null" }
             ]
           },
           "contextWindowSize": {
             "anyOf": [
-              { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              { "$ref": "#/components/schemas/SafePosInt" },
               { "type": "null" }
             ]
           },
@@ -11808,46 +11825,18 @@
               "messages"
             ],
             "properties": {
-              "systemPrompt": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "builtinTools": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "mcpTools": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
+              "systemPrompt": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "builtinTools": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "mcpTools": { "$ref": "#/components/schemas/SafeNonNegInt" },
               "instructionFiles": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
+                "$ref": "#/components/schemas/SafeNonNegInt"
               },
-              "memoryFiles": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "skills": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
+              "memoryFiles": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "skills": { "$ref": "#/components/schemas/SafeNonNegInt" },
               "startupContext": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
+                "$ref": "#/components/schemas/SafeNonNegInt"
               },
-              "messages": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              }
+              "messages": { "$ref": "#/components/schemas/SafeNonNegInt" }
             }
           },
           "thresholds": {
@@ -11886,11 +11875,7 @@
                   ]
                 },
                 "name": { "type": "string" },
-                "tokens": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                }
+                "tokens": { "$ref": "#/components/schemas/SafeNonNegInt" }
               }
             },
             "maxItems": 32
@@ -11927,8 +11912,7 @@
         "properties": {
           "scope": { "type": "string", "const": "subtree" },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "coverageReasons": { "type": "array", "items": { "type": "string" } },
           "tools": {
@@ -12000,8 +11984,7 @@
             "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }]
           },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "coverageReasons": { "type": "array", "items": { "type": "string" } },
           "rollup": {
@@ -12042,20 +12025,16 @@
           "runtimeState": {
             "anyOf": [{ "type": "string" }, { "type": "null" }]
           },
-          "createdAt": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
+          "createdAt": { "$ref": "#/components/schemas/SafeNonNegInt" },
           "startedAt": {
             "anyOf": [
-              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "$ref": "#/components/schemas/SafeNonNegInt" },
               { "type": "null" }
             ]
           },
           "settledAt": {
             "anyOf": [
-              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "$ref": "#/components/schemas/SafeNonNegInt" },
               { "type": "null" }
             ]
           },
@@ -12087,8 +12066,7 @@
           "type": { "type": "string", "enum": ["child_agent", "workflow"] },
           "depth": { "type": "integer", "minimum": 1 },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "tokens": {
             "$ref": "#/components/schemas/ManagedDiagnosticTokenCounters"
@@ -12096,11 +12074,7 @@
           "usageKnown": {
             "$ref": "#/components/schemas/ManagedDiagnosticTokenCounters"
           },
-          "latencyMs": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          }
+          "latencyMs": { "$ref": "#/components/schemas/SafeNonNegInt" }
         }
       },
       "ManagedDiagnosticAgentTrace": {
@@ -12124,8 +12098,7 @@
             "anyOf": [{ "type": "string" }, { "type": "null" }]
           },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "coverageReasons": { "type": "array", "items": { "type": "string" } },
           "scope": { "type": "string", "const": "direct-invocations" },
@@ -12161,8 +12134,7 @@
             "anyOf": [{ "type": "string" }, { "type": "null" }]
           },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "coverageReasons": { "type": "array", "items": { "type": "string" } },
           "sourceSequence": {
@@ -12208,11 +12180,7 @@
         ],
         "properties": {
           "serverId": { "type": "string" },
-          "serverRevision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
+          "serverRevision": { "$ref": "#/components/schemas/SafeNonNegInt" },
           "origin": {
             "type": "string",
             "enum": ["base", "extension", "independent"]
@@ -12228,25 +12196,25 @@
           "liveState": { "type": "string", "const": "unknown" },
           "catalogRevision": {
             "anyOf": [
-              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "$ref": "#/components/schemas/SafeNonNegInt" },
               { "type": "null" }
             ]
           },
           "catalogServerRevision": {
             "anyOf": [
-              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "$ref": "#/components/schemas/SafeNonNegInt" },
               { "type": "null" }
             ]
           },
           "attemptRevision": {
             "anyOf": [
-              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "$ref": "#/components/schemas/SafeNonNegInt" },
               { "type": "null" }
             ]
           },
           "attemptServerRevision": {
             "anyOf": [
-              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "$ref": "#/components/schemas/SafeNonNegInt" },
               { "type": "null" }
             ]
           },
@@ -12369,8 +12337,7 @@
             "anyOf": [{ "type": "string" }, { "type": "null" }]
           },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "coverageReasons": { "type": "array", "items": { "type": "string" } },
           "configCoverage": {
@@ -12383,7 +12350,7 @@
           },
           "activeConfigRevision": {
             "anyOf": [
-              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "$ref": "#/components/schemas/SafeNonNegInt" },
               { "type": "null" }
             ]
           },
@@ -12469,8 +12436,7 @@
             "anyOf": [{ "type": "string" }, { "type": "null" }]
           },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "coverageReasons": { "type": "array", "items": { "type": "string" } },
           "sourceSequence": {
@@ -12509,8 +12475,7 @@
         "properties": {
           "scope": { "type": "string", "const": "subtree" },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "coverageReasons": { "type": "array", "items": { "type": "string" } },
           "statistics": {
@@ -12539,31 +12504,11 @@
         "additionalProperties": false,
         "required": ["prompt", "candidates", "total", "cached", "thoughts"],
         "properties": {
-          "prompt": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "candidates": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "total": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "cached": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "thoughts": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          }
+          "prompt": { "$ref": "#/components/schemas/SafeNonNegInt" },
+          "candidates": { "$ref": "#/components/schemas/SafeNonNegInt" },
+          "total": { "$ref": "#/components/schemas/SafeNonNegInt" },
+          "cached": { "$ref": "#/components/schemas/SafeNonNegInt" },
+          "thoughts": { "$ref": "#/components/schemas/SafeNonNegInt" }
         }
       },
       "ManagedDiagnosticToolRollup": {
@@ -12644,8 +12589,7 @@
           "schemaVersion": { "type": "integer", "const": 1 },
           "sessionId": { "type": "string" },
           "availability": {
-            "type": "string",
-            "enum": ["available", "partial", "not_recorded", "unsupported"]
+            "$ref": "#/components/schemas/DiagnosticSectionStatus"
           },
           "items": {
             "type": "array",
@@ -12687,11 +12631,7 @@
             ]
           },
           "mode": { "type": "string", "enum": ["apply", "recoverPrevious"] },
-          "revision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
+          "revision": { "$ref": "#/components/schemas/SafeNonNegInt" },
           "error": {
             "type": "object",
             "additionalProperties": false,
@@ -12708,9 +12648,7 @@
         "required": ["expectedConfigRevision", "extensions"],
         "properties": {
           "expectedConfigRevision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
+            "$ref": "#/components/schemas/SafeNonNegInt"
           },
           "extensions": {
             "type": "array",
@@ -12729,15 +12667,7 @@
             "type": "string",
             "enum": ["skill", "extension", "mcp"]
           },
-          "target": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "platform": { "type": "string", "enum": ["linux", "darwin"] },
-              "arch": { "type": "string", "enum": ["x64", "arm64", "any"] }
-            },
-            "required": ["platform", "arch"]
-          },
+          "target": { "$ref": "#/components/schemas/ExtensionTargetPlatform" },
           "sourceDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
           "compilerVersion": { "type": "integer", "enum": [1] },
           "packageName": {
@@ -12760,11 +12690,7 @@
         "properties": {
           "sessionId": { "type": "string" },
           "supported": { "type": "boolean" },
-          "revision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
+          "revision": { "$ref": "#/components/schemas/SafeNonNegInt" },
           "extensions": {
             "type": "array",
             "maxItems": 32,
@@ -13135,15 +13061,7 @@
           "reference": {
             "$ref": "#/components/schemas/ManagedExtensionSourceReference"
           },
-          "target": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "platform": { "type": "string", "enum": ["linux", "darwin"] },
-              "arch": { "type": "string", "enum": ["x64", "arm64", "any"] }
-            },
-            "required": ["platform", "arch"]
-          }
+          "target": { "$ref": "#/components/schemas/ExtensionTargetPlatform" }
         },
         "required": ["reference", "target"]
       },
@@ -13268,11 +13186,7 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9._:-]{1,128}$"
           },
-          "revision": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
+          "revision": { "$ref": "#/components/schemas/SafePosInt" },
           "state": {
             "type": "string",
             "enum": ["pending", "settled", "failed", "recovery_required"]
@@ -13296,11 +13210,7 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9._:-]{1,128}$"
           },
-          "serverRevision": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
+          "serverRevision": { "$ref": "#/components/schemas/SafePosInt" },
           "definitionDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "state": {
             "type": "string",
@@ -13320,11 +13230,7 @@
         ],
         "properties": {
           "sessionId": { "type": "string", "minLength": 1, "maxLength": 512 },
-          "revision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
+          "revision": { "$ref": "#/components/schemas/SafeNonNegInt" },
           "supported": { "type": "boolean" },
           "availableServers": {
             "type": "array",
@@ -13366,11 +13272,7 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9._:-]{1,128}$"
           },
-          "serverRevision": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
+          "serverRevision": { "$ref": "#/components/schemas/SafePosInt" },
           "definitionDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "transport": {
             "type": "string",
@@ -13387,11 +13289,7 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9._:-]{1,128}$"
           },
-          "serverRevision": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
+          "serverRevision": { "$ref": "#/components/schemas/SafePosInt" },
           "definitionDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
         }
       },
@@ -13523,31 +13421,11 @@
               "interrupted"
             ],
             "properties": {
-              "total": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "success": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "error": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "cancelled": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "interrupted": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              }
+              "total": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "success": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "error": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "cancelled": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "interrupted": { "$ref": "#/components/schemas/SafeNonNegInt" }
             }
           },
           "tokens": {
@@ -13555,31 +13433,11 @@
             "additionalProperties": false,
             "required": ["prompt", "candidates", "total", "cached", "thoughts"],
             "properties": {
-              "prompt": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "candidates": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "total": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "cached": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "thoughts": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              }
+              "prompt": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "candidates": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "total": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "cached": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "thoughts": { "$ref": "#/components/schemas/SafeNonNegInt" }
             }
           },
           "usageKnown": {
@@ -13587,38 +13445,14 @@
             "additionalProperties": false,
             "required": ["prompt", "candidates", "total", "cached", "thoughts"],
             "properties": {
-              "prompt": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "candidates": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "total": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "cached": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "thoughts": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              }
+              "prompt": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "candidates": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "total": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "cached": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "thoughts": { "$ref": "#/components/schemas/SafeNonNegInt" }
             }
           },
-          "latencyMs": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
+          "latencyMs": { "$ref": "#/components/schemas/SafeNonNegInt" },
           "timing": {
             "type": "object",
             "additionalProperties": false,
@@ -13630,30 +13464,16 @@
               "throughputOutputTokens"
             ],
             "properties": {
-              "ttftCount": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "totalTtftMs": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
+              "ttftCount": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "totalTtftMs": { "$ref": "#/components/schemas/SafeNonNegInt" },
               "generationCount": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
+                "$ref": "#/components/schemas/SafeNonNegInt"
               },
               "totalGenerationMs": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
+                "$ref": "#/components/schemas/SafeNonNegInt"
               },
               "throughputOutputTokens": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
+                "$ref": "#/components/schemas/SafeNonNegInt"
               },
               "totalTimedGenerationMs": {
                 "type": "integer",
@@ -13680,33 +13500,13 @@
             "additionalProperties": false,
             "required": ["http", "transport", "timeout", "other"],
             "properties": {
-              "http": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "transport": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "timeout": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "other": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              }
+              "http": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "transport": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "timeout": { "$ref": "#/components/schemas/SafeNonNegInt" },
+              "other": { "$ref": "#/components/schemas/SafeNonNegInt" }
             }
           },
-          "backoffRetries": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          }
+          "backoffRetries": { "$ref": "#/components/schemas/SafeNonNegInt" }
         }
       },
       "ManagedModelStatisticsSnapshot": {
@@ -13727,16 +13527,8 @@
         ],
         "properties": {
           "version": { "type": "integer", "enum": [1, 2] },
-          "snapshotRevision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "observedAt": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
+          "snapshotRevision": { "$ref": "#/components/schemas/SafeNonNegInt" },
+          "observedAt": { "$ref": "#/components/schemas/SafeNonNegInt" },
           "coverage": {
             "type": "object",
             "additionalProperties": false,
@@ -13810,47 +13602,27 @@
                   "enum": ["main", "hook", "compression"]
                 },
                 "modelKey": { "type": "string" },
-                "at": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
+                "at": { "$ref": "#/components/schemas/SafeNonNegInt" },
                 "outcome": {
                   "type": "string",
                   "enum": ["success", "error", "cancelled", "interrupted"]
                 },
-                "durationMs": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
+                "durationMs": { "$ref": "#/components/schemas/SafeNonNegInt" },
                 "ttftMs": {
                   "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
-                    },
+                    { "$ref": "#/components/schemas/SafeNonNegInt" },
                     { "type": "null" }
                   ]
                 },
                 "generationMs": {
                   "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
-                    },
+                    { "$ref": "#/components/schemas/SafeNonNegInt" },
                     { "type": "null" }
                   ]
                 },
                 "outputTokens": {
                   "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
-                    },
+                    { "$ref": "#/components/schemas/SafeNonNegInt" },
                     { "type": "null" }
                   ]
                 },
@@ -13870,9 +13642,7 @@
                   ]
                 },
                 "backoffRetryOrdinal": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
+                  "$ref": "#/components/schemas/SafeNonNegInt"
                 }
               }
             },
@@ -13961,15 +13731,7 @@
             "minimum": 1,
             "maximum": 104857600
           },
-          "target": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "platform": { "type": "string", "enum": ["linux", "darwin"] },
-              "arch": { "type": "string", "enum": ["x64", "arm64", "any"] }
-            },
-            "required": ["platform", "arch"]
-          },
+          "target": { "$ref": "#/components/schemas/ExtensionTargetPlatform" },
           "extensionId": { "type": "string", "pattern": "^ext_[a-f0-9-]{36}$" }
         },
         "required": [
@@ -14007,15 +13769,7 @@
             "minimum": 1,
             "maximum": 104857600
           },
-          "target": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "platform": { "type": "string", "enum": ["linux", "darwin"] },
-              "arch": { "type": "string", "enum": ["x64", "arm64", "any"] }
-            },
-            "required": ["platform", "arch"]
-          },
+          "target": { "$ref": "#/components/schemas/ExtensionTargetPlatform" },
           "inspection": {
             "$ref": "#/components/schemas/ManagedExtensionPackageInspection"
           }
@@ -14038,15 +13792,7 @@
           "owner": { "$ref": "#/components/schemas/ManagedRuntimeSkillOwner" },
           "path": { "type": "string" },
           "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-          "target": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "platform": { "type": "string", "enum": ["linux", "darwin"] },
-              "arch": { "type": "string", "enum": ["x64", "arm64", "any"] }
-            },
-            "required": ["platform", "arch"]
-          }
+          "target": { "$ref": "#/components/schemas/ExtensionTargetPlatform" }
         },
         "required": ["owner", "path", "digest", "target"]
       },
@@ -16125,10 +15871,7 @@
             ]
           },
           "expected_compaction_revision": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 9007199254740991
+            "$ref": "#/components/schemas/SafeNonNegInt64"
           },
           "compaction_revision": {
             "type": ["integer", "null"],
@@ -16737,7 +16480,12 @@
           "owner_only": {
             "type": "boolean",
             "description": "When true, only the owning actor may read, list, mutate or replay this Session: an unbound Session created by an authenticated actor, which needs no Workspace grant, or a Session whose access requires the owning actor to hold existing Workspace grants. Private children inherit visibility without inheriting the Store binding."
-          }
+          },
+          "is_pinned": { "type": "boolean" },
+          "pinned_at": { "type": "string", "format": "date-time" },
+          "group_id": { "type": ["string", "null"], "maxLength": 64 },
+          "color": { "$ref": "#/components/schemas/SessionOrgColor" },
+          "organization_updated_at": { "type": "string", "format": "date-time" }
         }
       },
       "PublicSessionCloseProof": {
@@ -17260,7 +17008,8 @@
               "workspace_binding": {
                 "type": "boolean",
                 "description": "Supports authorized Workspace discovery, Session creation, and saved binding read-back. This capability does not advertise execution readiness. Deployments may separately opt in to an initial Workspace Turn at creation: Read/Write/Edit under hosted-workspace-files/1, or file tools plus mandatory-approval foreground Shell under hosted-workspace-shell/1 when the Shell opt-in is enabled. Qualified new public Shell Sessions expose agent by default under the public-child deployment switch and runtime/Harness admission; existing Sessions retain their original tool scope. Callers holding the OPERATOR role may submit later Turns or rename under the same opt-in while the registry row stays ACTIVE and still backs the Session's binding and the actor recorded by the Workspace create command keeps OPERATOR or above, and may cancel a running Turn (its delivery re-checks no grants). Shell fresh sending also requires foreground_shell=true. Public Shell close and active delete require lifecycle v2 and reliable original-Worker stop support; archive and unarchive require completed close proof, while close of other profiles follows its separate capability and lifecycle admission; archive, delete and unarchive follow their separate retention capabilities after reliable Workspace close."
-              }
+              },
+              "session_organization": { "type": "boolean" }
             },
             "x-qwen-implementation-status": "partial"
           },
@@ -17520,7 +17269,8 @@
             "description": "Public child orchestration support for this persisted Session. New launches also require current deployment admission; existing task read, approval and cancellation remain independently authorized."
           },
           "btw": { "type": "boolean", "default": false },
-          "recap": { "type": "boolean", "default": false }
+          "recap": { "type": "boolean", "default": false },
+          "session_organization": { "type": "boolean" }
         }
       },
       "SessionCreationSkill": {
@@ -18476,10 +18226,7 @@
             "enum": ["default", "auto", "auto-edit", "yolo"]
           },
           "approvalRevision": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 9007199254740991
+            "$ref": "#/components/schemas/SafeNonNegInt64"
           },
           "replayed": { "type": "boolean" },
           "planMode": {
@@ -18500,12 +18247,7 @@
             "type": "string",
             "enum": ["default", "auto", "auto-edit", "yolo"]
           },
-          "revision": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
+          "revision": { "$ref": "#/components/schemas/SafeNonNegInt64" },
           "planMode": {
             "type": "boolean",
             "description": "Immutable Plan overlay for this approval selection."
@@ -18583,10 +18325,7 @@
         "properties": {
           "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
           "expectedRevision": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 9007199254740991
+            "$ref": "#/components/schemas/SafeNonNegInt64"
           },
           "idempotencyKey": {
             "type": "string",
@@ -18625,10 +18364,7 @@
             "description": "Optional reasoning effort for later Turns. A tier must be listed in the target model's reasoningEfforts. \"none\" turns thinking off and requires reasoning.canDisable on the target model. Omit or pass null to use the model/provider default."
           },
           "expectedRevision": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 9007199254740991
+            "$ref": "#/components/schemas/SafeNonNegInt64"
           },
           "idempotencyKey": {
             "type": "string",
@@ -19096,10 +18832,7 @@
             ]
           },
           "expectedCompactionRevision": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 9007199254740991
+            "$ref": "#/components/schemas/SafeNonNegInt64"
           },
           "compactionRevision": {
             "type": ["integer", "null"],
@@ -19134,10 +18867,7 @@
             "maxLength": 128
           },
           "expectedCompactionRevision": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 9007199254740991
+            "$ref": "#/components/schemas/SafeNonNegInt64"
           }
         },
         "x-qwen-implementation-status": "implemented"
@@ -19870,7 +19600,10 @@
             "type": ["string", "null"],
             "maxLength": 512,
             "description": "Case-insensitive literal title substring, with surrounding whitespace stripped. Empty means no title filter; %, _ and backslash are literal. Applied before pagination. Cursors are bound to the stripped query and archiveState; listing is not a snapshot across title or archive changes."
-          }
+          },
+          "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "view": { "type": "string", "enum": ["organized"] },
+          "group": { "type": "string", "minLength": 1, "maxLength": 64 }
         }
       },
       "WebShellMcpManagementOperationQuery": {
@@ -20040,12 +19773,7 @@
         "required": ["revision"],
         "properties": {
           "modelId": { "type": "string", "minLength": 1, "maxLength": 512 },
-          "revision": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
+          "revision": { "$ref": "#/components/schemas/SafeNonNegInt64" },
           "reasoningEffort": {
             "type": "string",
             "enum": ["none", "low", "medium", "high", "xhigh", "max"],
@@ -20595,15 +20323,7 @@
             "minimum": 1,
             "maximum": 104857600
           },
-          "target": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "platform": { "type": "string", "enum": ["linux", "darwin"] },
-              "arch": { "type": "string", "enum": ["x64", "arm64", "any"] }
-            },
-            "required": ["platform", "arch"]
-          },
+          "target": { "$ref": "#/components/schemas/ExtensionTargetPlatform" },
           "extensionId": { "type": "string", "pattern": "^ext_[a-f0-9-]{36}$" }
         },
         "required": [
@@ -20631,15 +20351,7 @@
           "owner": { "$ref": "#/components/schemas/ManagedRuntimeSkillOwner" },
           "path": { "type": "string" },
           "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-          "target": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "platform": { "type": "string", "enum": ["linux", "darwin"] },
-              "arch": { "type": "string", "enum": ["x64", "arm64", "any"] }
-            },
-            "required": ["platform", "arch"]
-          }
+          "target": { "$ref": "#/components/schemas/ExtensionTargetPlatform" }
         },
         "required": ["sessionId", "owner", "path", "digest", "target"]
       },
@@ -20720,10 +20432,7 @@
             "$ref": "#/components/schemas/WebShellModelSelection"
           },
           "approvalRevision": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 9007199254740991
+            "$ref": "#/components/schemas/SafeNonNegInt64"
           },
           "initialApprovalMode": {
             "type": "string",
@@ -20788,7 +20497,12 @@
             "type": "integer",
             "minimum": 1,
             "description": "Visible public child Sessions this actor may open. Absent when zero."
-          }
+          },
+          "isPinned": { "type": "boolean" },
+          "pinnedAt": { "type": "string", "format": "date-time" },
+          "groupId": { "type": ["string", "null"], "maxLength": 64 },
+          "color": { "$ref": "#/components/schemas/SessionOrgColor" },
+          "organizationUpdatedAt": { "type": "string", "format": "date-time" }
         }
       },
       "WebShellSessionApproval": {
@@ -20809,10 +20523,7 @@
             "enum": ["default", "auto", "auto-edit", "yolo"]
           },
           "approvalRevision": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "maximum": 9007199254740991
+            "$ref": "#/components/schemas/SafeNonNegInt64"
           },
           "availableApprovalModes": {
             "type": "array",
@@ -20965,7 +20676,8 @@
             "type": "boolean",
             "description": "Present and true only when process-local session component timing diagnostics are enabled on this deployment and the Session is visible with task diagnostics. Omitted when disabled.",
             "x-qwen-implementation-status": "implemented"
-          }
+          },
+          "sessionOrganization": { "type": "boolean" }
         }
       },
       "WebShellSessionComponentTimings": {
@@ -22250,13 +21962,8 @@
             "description": "recovery_blocked with hosted_harness_recovery_blocked means the Harness stopped without a safely settled Turn. The input remains active internally. Every recheck asks the Harness that holds the Session, or a new one if there is none, for new evidence. The Harness may then continue or settle the Turn. Policy changes and lifecycle close wait for settlement; explicit cancellation remains available."
           },
           "submittedAt": { "type": "integer", "format": "int64" },
-          "completedAt": {
-            "type": ["integer", "null"],
-            "format": "int64"
-          },
-          "errorCode": {
-            "type": ["string", "null"]
-          },
+          "completedAt": { "type": ["integer", "null"], "format": "int64" },
+          "errorCode": { "type": ["string", "null"] },
           "retryCount": {
             "type": ["integer", "null"],
             "minimum": 1,
@@ -23202,14 +22909,8 @@
                 "required": ["v", "baseCommit", "head", "snapshot", "files"],
                 "properties": {
                   "v": { "type": "integer", "enum": [1] },
-                  "baseCommit": {
-                    "type": "string",
-                    "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-                  },
-                  "head": {
-                    "type": "string",
-                    "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-                  },
+                  "baseCommit": { "$ref": "#/components/schemas/HexDigest" },
+                  "head": { "$ref": "#/components/schemas/HexDigest" },
                   "snapshot": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
                   "files": {
                     "type": "array",
@@ -23268,10 +22969,7 @@
                 "properties": {
                   "v": { "type": "integer", "enum": [1] },
                   "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-                  "head": {
-                    "type": "string",
-                    "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-                  },
+                  "head": { "$ref": "#/components/schemas/HexDigest" },
                   "previewId": {
                     "type": "string",
                     "pattern": "^[a-f0-9]{64}$"
@@ -23326,10 +23024,7 @@
                 "properties": {
                   "v": { "type": "integer", "enum": [1] },
                   "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-                  "head": {
-                    "type": "string",
-                    "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-                  },
+                  "head": { "$ref": "#/components/schemas/HexDigest" },
                   "refsVersion": {
                     "type": "string",
                     "pattern": "^[a-f0-9]{64}$"
@@ -23345,10 +23040,7 @@
                           "type": "string",
                           "pattern": "^(?![\\u0009-\\u000D\\u0020\\p{Z}\\uFEFF]+(?![\\s\\S]))[^\\p{Cc}\\p{Cs}\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]+$(?![\\s\\S])"
                         },
-                        "oid": {
-                          "type": "string",
-                          "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-                        },
+                        "oid": { "$ref": "#/components/schemas/HexDigest" },
                         "current": { "type": "boolean" },
                         "occupied": { "type": "boolean" },
                         "upstream": {
@@ -23356,14 +23048,10 @@
                           "pattern": "^(?![\\u0009-\\u000D\\u0020\\p{Z}\\uFEFF]+(?![\\s\\S]))[^\\p{Cc}\\p{Cs}\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]+$(?![\\s\\S])"
                         },
                         "ahead": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
+                          "$ref": "#/components/schemas/SafeNonNegInt"
                         },
                         "behind": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
+                          "$ref": "#/components/schemas/SafeNonNegInt"
                         }
                       }
                     },
@@ -23430,10 +23118,7 @@
               "operation": { "type": "string", "enum": ["stage", "unstage"] },
               "requestId": { "type": "string", "pattern": "^[!-~]{1,128}$" },
               "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "expectedHead": {
-                "type": "string",
-                "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-              },
+              "expectedHead": { "$ref": "#/components/schemas/HexDigest" },
               "previewId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "files": {
                 "type": "array",
@@ -23477,10 +23162,7 @@
               "operation": { "type": "string", "enum": ["stage", "unstage"] },
               "requestId": { "type": "string", "pattern": "^[!-~]{1,128}$" },
               "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "expectedHead": {
-                "type": "string",
-                "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-              },
+              "expectedHead": { "$ref": "#/components/schemas/HexDigest" },
               "previewId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "files": {
                 "type": "array",
@@ -23530,10 +23212,7 @@
               "operation": { "type": "string", "enum": ["commit"] },
               "requestId": { "type": "string", "pattern": "^[!-~]{1,128}$" },
               "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "expectedHead": {
-                "type": "string",
-                "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-              },
+              "expectedHead": { "$ref": "#/components/schemas/HexDigest" },
               "previewId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "identity": {
                 "$ref": "#/components/schemas/WebShellWorkspaceGitIdentity"
@@ -23568,10 +23247,7 @@
               "operation": { "type": "string", "enum": ["commit"] },
               "requestId": { "type": "string", "pattern": "^[!-~]{1,128}$" },
               "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "expectedHead": {
-                "type": "string",
-                "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-              },
+              "expectedHead": { "$ref": "#/components/schemas/HexDigest" },
               "previewId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "identity": {
                 "$ref": "#/components/schemas/WebShellWorkspaceGitIdentity"
@@ -23613,10 +23289,7 @@
               },
               "requestId": { "type": "string", "pattern": "^[!-~]{1,128}$" },
               "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "expectedHead": {
-                "type": "string",
-                "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-              },
+              "expectedHead": { "$ref": "#/components/schemas/HexDigest" },
               "refsVersion": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "name": {
                 "type": "string",
@@ -23648,10 +23321,7 @@
               },
               "requestId": { "type": "string", "pattern": "^[!-~]{1,128}$" },
               "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "expectedHead": {
-                "type": "string",
-                "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-              },
+              "expectedHead": { "$ref": "#/components/schemas/HexDigest" },
               "refsVersion": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "name": {
                 "type": "string",
@@ -23685,10 +23355,7 @@
               "operation": { "type": "string", "enum": ["removeRemote"] },
               "requestId": { "type": "string", "pattern": "^[!-~]{1,128}$" },
               "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "expectedHead": {
-                "type": "string",
-                "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-              },
+              "expectedHead": { "$ref": "#/components/schemas/HexDigest" },
               "refsVersion": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "name": {
                 "type": "string",
@@ -23717,10 +23384,7 @@
               "operation": { "type": "string", "enum": ["removeRemote"] },
               "requestId": { "type": "string", "pattern": "^[!-~]{1,128}$" },
               "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "expectedHead": {
-                "type": "string",
-                "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-              },
+              "expectedHead": { "$ref": "#/components/schemas/HexDigest" },
               "refsVersion": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "name": {
                 "type": "string",
@@ -23758,10 +23422,7 @@
               },
               "requestId": { "type": "string", "pattern": "^[!-~]{1,128}$" },
               "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "expectedHead": {
-                "type": "string",
-                "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-              },
+              "expectedHead": { "$ref": "#/components/schemas/HexDigest" },
               "refsVersion": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "name": {
                 "type": "string",
@@ -23798,10 +23459,7 @@
               },
               "requestId": { "type": "string", "pattern": "^[!-~]{1,128}$" },
               "target": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-              "expectedHead": {
-                "type": "string",
-                "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-              },
+              "expectedHead": { "$ref": "#/components/schemas/HexDigest" },
               "refsVersion": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "name": {
                 "type": "string",
@@ -23849,10 +23507,7 @@
             "required": ["v", "head"],
             "properties": {
               "v": { "type": "integer", "enum": [1] },
-              "head": {
-                "type": "string",
-                "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
-              }
+              "head": { "$ref": "#/components/schemas/HexDigest" }
             }
           }
         }
@@ -24148,6 +23803,173 @@
         },
         "x-qwen-implementation-status": "implemented"
       },
+      "SessionGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "color", "order", "createdAt", "updatedAt"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "color": { "type": "string", "minLength": 1, "maxLength": 16 },
+          "order": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "SessionGroupCatalog": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["groups", "colorOptions"],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SessionGroup" }
+          },
+          "colorOptions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["red", "orange", "yellow", "green", "blue", "purple"]
+            }
+          }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "SessionGroupSingle": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["group"],
+        "properties": {
+          "group": { "$ref": "#/components/schemas/SessionGroup" }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "SessionGroupDelete": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["deleted"],
+        "properties": { "deleted": { "type": "boolean" } },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "SessionOrganization": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sessionId", "groupId", "color", "isPinned", "updatedAt"],
+        "properties": {
+          "sessionId": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "groupId": { "type": ["string", "null"], "maxLength": 64 },
+          "color": { "$ref": "#/components/schemas/SessionOrgColor" },
+          "isPinned": { "type": "boolean" },
+          "pinnedAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "SessionOrganizationUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "isPinned": { "type": "boolean" },
+          "groupId": { "type": ["string", "null"], "maxLength": 64 },
+          "color": { "$ref": "#/components/schemas/SessionOrgColor" }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "WebShellSessionOrganizationUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sessionId"],
+        "properties": {
+          "sessionId": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "isPinned": { "type": "boolean" },
+          "groupId": { "type": ["string", "null"], "maxLength": 64 },
+          "color": { "$ref": "#/components/schemas/SessionOrgColor" },
+          "requestId": { "type": "string", "maxLength": 128 }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "SessionGroupCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "color"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "color": { "type": "string", "minLength": 1, "maxLength": 16 }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "SessionGroupUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "color": { "type": "string", "minLength": 1, "maxLength": 16 },
+          "order": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "WebShellSessionGroupQueryRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["workspaceId"],
+        "properties": {
+          "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "WebShellSessionGroupCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["workspaceId", "name", "color"],
+        "properties": {
+          "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "color": { "type": "string", "minLength": 1, "maxLength": 16 },
+          "requestId": { "type": "string", "maxLength": 128 }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "WebShellSessionGroupUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["workspaceId", "groupId"],
+        "properties": {
+          "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "groupId": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "color": { "type": "string", "minLength": 1, "maxLength": 16 },
+          "order": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "requestId": { "type": "string", "maxLength": 128 }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
+      "WebShellSessionGroupDeleteRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["workspaceId", "groupId"],
+        "properties": {
+          "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "groupId": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "requestId": { "type": "string", "maxLength": 128 }
+        },
+        "x-qwen-implementation-status": "implemented"
+      },
       "WebShellWorkspaceOrder": {
         "type": "object",
         "additionalProperties": false,
@@ -24247,7 +24069,8 @@
               "workspaceOrder": {
                 "type": "boolean",
                 "description": "Supports per-actor Managed Workspace sidebar presentation order query and update endpoints. Missing or false means unsupported."
-              }
+              },
+              "sessionOrganization": { "type": "boolean" }
             },
             "x-qwen-implementation-status": "partial"
           },
@@ -24673,6 +24496,48 @@
             "type": "array",
             "items": { "type": "object", "additionalProperties": true }
           }
+        }
+      },
+      "SessionOrgColor": {
+        "type": ["string", "null"],
+        "enum": ["red", "orange", "yellow", "green", "blue", "purple", null]
+      },
+      "SafeNonNegInt": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "SafeNonNegInt64": {
+        "type": "integer",
+        "format": "int64",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "SafePosInt": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "DecimalString": {
+        "type": "string",
+        "pattern": "^(0|[1-9][0-9]*)$",
+        "maxLength": 128
+      },
+      "HexDigest": {
+        "type": "string",
+        "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
+      },
+      "DiagnosticSectionStatus": {
+        "type": "string",
+        "enum": ["available", "partial", "not_recorded", "unsupported"]
+      },
+      "ExtensionTargetPlatform": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["platform", "arch"],
+        "properties": {
+          "platform": { "type": "string", "enum": ["linux", "darwin"] },
+          "arch": { "type": "string", "enum": ["x64", "arm64", "any"] }
         }
       }
     }

@@ -8,6 +8,7 @@ import com.alibaba.qwen.code.managedagent.model.TenantContext;
 import com.alibaba.qwen.code.managedagent.persistence.ManagedWorkspaceOrderStore;
 import com.alibaba.qwen.code.managedagent.persistence.WorkspaceCreationStore;
 import com.alibaba.qwen.code.managedagent.repository.ManagedArtifactReader;
+import com.alibaba.qwen.code.managedagent.repository.ManagedSessionOrganizationStore;
 import com.alibaba.qwen.code.managedagent.repository.ManagedWorkspaceRegistry.WorkspaceSummary;
 import com.alibaba.qwen.code.managedagent.settings.ManagedAgentSettings;
 import com.alibaba.qwen.code.managedagent.workspace.WorkspaceDiscoveryService;
@@ -43,6 +44,7 @@ public class WorkspaceDiscoveryController {
     private ManagedGitHubPrService github;
     private WorkspaceGitCapabilities gitCapabilities;
     private ManagedWorkspaceOrderStore workspaceOrder;
+    private ManagedSessionOrganizationStore sessionOrganization;
 
     @Autowired(required = false)
     public void configureGitCapabilities(WorkspaceGitCapabilities value) {
@@ -52,6 +54,11 @@ public class WorkspaceDiscoveryController {
     @Autowired(required = false)
     public void configureWorkspaceOrder(ManagedWorkspaceOrderStore value) {
         workspaceOrder = value;
+    }
+
+    @Autowired(required = false)
+    public void configureSessionOrganization(ManagedSessionOrganizationStore value) {
+        sessionOrganization = value;
     }
 
     @Autowired
@@ -83,7 +90,7 @@ public class WorkspaceDiscoveryController {
                 page.defaultWorkspace() == null ? null
                         : publicItem(page.defaultWorkspace()),
                 page.hasMore(), page.nextCursor(),
-                new PublicCapabilities(true, false)));
+                new PublicCapabilities(true, false, sessionOrganization != null)));
     }
 
     @GetMapping("/v1/agents/workspaces/{workspaceId}")
@@ -118,7 +125,8 @@ public class WorkspaceDiscoveryController {
                         previewAvailable ? 1 : null,
                         previewCache,
                         github != null && github.listCacheAvailable() ? 1 : null,
-                        workspaceOrder != null)));
+                        workspaceOrder != null,
+                        sessionOrganization != null)));
     }
 
     @PostMapping("/api/agent/web-shell/v1/workspaces/get")
@@ -275,7 +283,8 @@ public class WorkspaceDiscoveryController {
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer githubPrCiPreview,
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer githubPrPreviewCache,
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer githubPrListCache,
-            boolean workspaceOrder) {
+            boolean workspaceOrder,
+            boolean sessionOrganization) {
         @JsonProperty("workspaceRestore")
         public boolean workspaceRestore() {
             return workspaceDirectorySelection;
@@ -285,10 +294,21 @@ public class WorkspaceDiscoveryController {
                 boolean workspaceContext, boolean workspaceCreation, boolean approvalModeSelection,
                 boolean workspaceDirectorySelection, boolean localDirectoryImport,
                 boolean workspaceArtifactLibrary,
+                Integer githubPrCiPreview, Integer githubPrPreviewCache, Integer githubPrListCache,
+                boolean workspaceOrder) {
+            this(workspaceBinding, workspaceContext, workspaceCreation, approvalModeSelection,
+                    workspaceDirectorySelection, localDirectoryImport, workspaceArtifactLibrary,
+                    githubPrCiPreview, githubPrPreviewCache, githubPrListCache, workspaceOrder, false);
+        }
+
+        public WebShellCapabilities(boolean workspaceBinding,
+                boolean workspaceContext, boolean workspaceCreation, boolean approvalModeSelection,
+                boolean workspaceDirectorySelection, boolean localDirectoryImport,
+                boolean workspaceArtifactLibrary,
                 Integer githubPrCiPreview, Integer githubPrPreviewCache, Integer githubPrListCache) {
             this(workspaceBinding, workspaceContext, workspaceCreation, approvalModeSelection,
                     workspaceDirectorySelection, localDirectoryImport, workspaceArtifactLibrary,
-                    githubPrCiPreview, githubPrPreviewCache, githubPrListCache, false);
+                    githubPrCiPreview, githubPrPreviewCache, githubPrListCache, false, false);
         }
 
         public WebShellCapabilities(boolean workspaceBinding,
@@ -333,7 +353,11 @@ public class WorkspaceDiscoveryController {
 
     public record PublicCapabilities(
             @JsonProperty("workspace_binding") boolean workspaceBinding,
-            @JsonProperty("workspace_context") boolean workspaceContext) {
+            @JsonProperty("workspace_context") boolean workspaceContext,
+            @JsonProperty("session_organization") boolean sessionOrganization) {
+        public PublicCapabilities(boolean workspaceBinding, boolean workspaceContext) {
+            this(workspaceBinding, workspaceContext, false);
+        }
     }
 
     public record PublicItem(String id, String object,

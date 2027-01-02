@@ -3,10 +3,12 @@ import {
   AlertCircleIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
+  CheckIcon,
   ClockIcon,
   DownloadIcon,
   FileCodeIcon,
   FileTextIcon,
+  FolderIcon,
   GitBranchIcon,
   GitPullRequestIcon,
   InfoIcon,
@@ -14,6 +16,9 @@ import {
   MessageSquareIcon,
   MoreHorizontalIcon,
   PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  PlusIcon,
   RotateCwIcon,
   ShieldCheckIcon,
   Trash2Icon,
@@ -27,6 +32,7 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type CSSProperties,
   type MutableRefObject,
 } from 'react';
 import {
@@ -62,12 +68,16 @@ import {
   handleShadowMenuKeyDown,
 } from '../ui/shadow-menu';
 import { DialogShell } from '../dialogs/DialogShell';
+import sidebarStyles from '../sidebar/WebShellSidebar.module.css';
 import { ManagedWorktreeStatus } from './ManagedSessionWorktrees';
 import {
   canRetryManagedLifecycleOperation,
   type ManagedAgentSessionSummary,
   type ManagedLifecycleAction,
+  type ManagedSessionGroup,
+  type ManagedSessionGroupPresetColor,
 } from './managed-agent-provider';
+import { MANAGED_SESSION_GROUP_COLORS } from './session-organization/use-managed-session-organization';
 import {
   lifecycleBannerTitle,
   lifecycleCodeText,
@@ -202,6 +212,36 @@ export function managedSessionActions(
   }
 }
 
+export interface ManagedSessionActionOrganization {
+  readonly groups: readonly ManagedSessionGroup[];
+  readonly busy?: boolean;
+  readonly onTogglePin: () => void;
+  readonly onSelectGroup: (groupId: string | null) => void;
+  readonly onSelectColor: (
+    color: ManagedSessionGroupPresetColor | null,
+  ) => void;
+  readonly onCreateGroup?: () => void;
+}
+
+function OrganizationColorDot({ color }: { color: string }) {
+  const isCustom = color.startsWith('#');
+  const presetClass = isCustom
+    ? sidebarStyles.groupColorCustom
+    : sidebarStyles[
+        `groupColor${color[0]!.toUpperCase()}${color.slice(1)}` as keyof typeof sidebarStyles
+      ];
+  const style: CSSProperties | undefined = isCustom
+    ? ({ '--session-group-custom-color': color } as CSSProperties)
+    : undefined;
+  return (
+    <span
+      className={`${sidebarStyles.groupMenuDot} ${presetClass ?? ''}`}
+      style={style}
+      aria-hidden="true"
+    />
+  );
+}
+
 export function ManagedSessionActions({
   session,
   sidebar = false,
@@ -213,6 +253,7 @@ export function ManagedSessionActions({
   state,
   workspaceLabels,
   completedUnread = false,
+  organization,
   onAction,
   onExport,
   onConfirm,
@@ -241,6 +282,7 @@ export function ManagedSessionActions({
   state?: ManagedLifecycleState;
   workspaceLabels?: ReadonlyMap<string, string>;
   completedUnread?: boolean;
+  organization?: ManagedSessionActionOrganization;
   onAction: (
     session: ManagedAgentSessionSummary,
     action: ManagedLifecycleAction,
@@ -295,6 +337,7 @@ export function ManagedSessionActions({
       : undefined;
   const hasSessionItems = Boolean(
     actions.length ||
+      organization ||
       onExport ||
       state ||
       onRename ||
@@ -337,6 +380,87 @@ export function ManagedSessionActions({
   }
 
   const sessionItems: SidebarSheetAction[] = [];
+  if (organization) {
+    const knownGroupIds = new Set(organization.groups.map((group) => group.id));
+    const effectiveGroupId =
+      session.groupId && knownGroupIds.has(session.groupId)
+        ? session.groupId
+        : null;
+    const isUngrouped = !effectiveGroupId && !session.color;
+    const orgBusy = Boolean(organization.busy);
+    const checkIcon = (
+      <CheckIcon className="size-4 shrink-0" aria-hidden="true" />
+    );
+    const subActionGroups: SidebarSheetAction[][] = [
+      [
+        {
+          id: 'org-ungrouped',
+          icon: <span className="size-4 shrink-0" aria-hidden="true" />,
+          label: t('sidebar.groupUngrouped'),
+          disabled: orgBusy,
+          trailingIcon: isUngrouped ? checkIcon : undefined,
+          onSelect: () => organization.onSelectGroup(null),
+        },
+      ],
+      MANAGED_SESSION_GROUP_COLORS.map((preset) => {
+        const selected = session.color === preset;
+        return {
+          id: `org-color-${preset}`,
+          icon: <OrganizationColorDot color={preset} />,
+          label: t(`sidebar.groupColor.${preset}`),
+          disabled: orgBusy,
+          trailingIcon: selected ? checkIcon : undefined,
+          onSelect: () => organization.onSelectColor(selected ? null : preset),
+        };
+      }),
+    ];
+    if (organization.groups.length > 0) {
+      subActionGroups.push(
+        organization.groups.map((group) => {
+          const selected = !session.color && session.groupId === group.id;
+          return {
+            id: `org-group-${group.id}`,
+            icon: <OrganizationColorDot color={group.color} />,
+            label: group.name,
+            disabled: orgBusy,
+            trailingIcon: selected ? checkIcon : undefined,
+            onSelect: () => organization.onSelectGroup(group.id),
+          };
+        }),
+      );
+    }
+    if (organization.onCreateGroup) {
+      subActionGroups.push([
+        {
+          id: 'org-create-group',
+          icon: <PlusIcon className="size-4 shrink-0" aria-hidden="true" />,
+          label: t('sidebar.groupCreate'),
+          disabled: orgBusy,
+          opensDialog: true,
+          onSelect: runWithHandoff(organization.onCreateGroup, true),
+        },
+      ]);
+    }
+    sessionItems.push({
+      id: 'pin',
+      icon: session.isPinned ? (
+        <PinOffIcon className="size-4 shrink-0" aria-hidden="true" />
+      ) : (
+        <PinIcon className="size-4 shrink-0" aria-hidden="true" />
+      ),
+      label: session.isPinned ? t('sidebar.unpin') : t('sidebar.pin'),
+      disabled: orgBusy,
+      onSelect: organization.onTogglePin,
+    });
+    sessionItems.push({
+      id: 'group',
+      icon: <FolderIcon className="size-4 shrink-0" aria-hidden="true" />,
+      label: t('sidebar.groupFilter'),
+      disabled: orgBusy,
+      subActionGroups,
+      onSelect: () => undefined,
+    });
+  }
   if (onRename) {
     sessionItems.push({
       id: 'rename',

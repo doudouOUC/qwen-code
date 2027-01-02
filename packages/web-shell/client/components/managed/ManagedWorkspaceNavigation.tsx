@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -12,6 +13,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import type { DaemonSessionGroupColor } from '@qwen-code/sdk/daemon';
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -19,8 +21,10 @@ import {
   CopyIcon,
   EllipsisIcon,
   EyeIcon,
+  FolderPlusIcon,
   InfoIcon,
   PencilIcon,
+  PinIcon,
   UnlinkIcon,
   FolderClosedIcon,
   FolderOpenIcon,
@@ -38,8 +42,10 @@ import {
   reorderOrderKeys,
 } from '../../sidebar-core/workspace-order-utils';
 import { WorkspaceGroup } from '../../sidebar-core/WorkspaceGroup';
+import { SessionGroupSection } from '../sidebar/SessionGroupSection';
 import sectionStyles from '../sidebar/WorkspaceSection.module.css';
 import sidebarStyles from '../sidebar/WebShellSidebar.module.css';
+import { ManagedSheetContext } from './ManagedStandaloneSidebar';
 import {
   hasWorkerWorkspaceContext,
   usePersonalWorkerCatalog,
@@ -65,7 +71,10 @@ import type {
   ManagedAgentProvider,
   ManagedAgentSessionSummary,
   ManagedAgentWorkspace,
+  ManagedSessionGroup,
+  ManagedSessionGroupPresetColor,
 } from './managed-agent-provider';
+import { MANAGED_SESSION_GROUP_COLORS } from './session-organization/use-managed-session-organization';
 import type {
   ManagedSidebarHostReorder,
   ManagedSidebarWorkspaceOrder,
@@ -92,6 +101,25 @@ import { useManagedGitMenu } from './use-managed-git-menu';
 import { useManagedExtensionCount } from './use-managed-extension-count';
 
 export type ManagedGitTarget = Locator | { credentialsFor: string };
+
+export interface ManagedWorkspaceSessionOrganization {
+  readonly supported: boolean;
+  readonly pinnedSessions: readonly ManagedAgentSessionSummary[];
+  readonly groupsByWorkspace: ReadonlyMap<
+    string,
+    readonly ManagedSessionGroup[]
+  >;
+  readonly busy?: boolean;
+  readonly onCreateGroup: (workspaceId: string) => void;
+  readonly onRenameGroup: (
+    workspaceId: string,
+    group: ManagedSessionGroup,
+  ) => void;
+  readonly onDeleteGroup: (
+    workspaceId: string,
+    group: ManagedSessionGroup,
+  ) => void;
+}
 
 interface WorkspaceNavigationGroup {
   workspace?: ManagedAgentWorkspace;
@@ -123,6 +151,8 @@ export function ManagedWorkspaceNavigation({
   onWorkspaceRestored,
   onWorkspaceRenamed,
   onArtifactLibraryChange,
+  onSessionOrganizationChange,
+  sessionOrganization,
   onOpenArtifactLibrary,
   onOpenExtensions,
   onOpenGitHubPrs,
@@ -164,6 +194,8 @@ export function ManagedWorkspaceNavigation({
   onWorkspaceRestored?: (workspaceId: string) => void;
   onWorkspaceRenamed?: (workspaceId: string, displayName: string) => void;
   onArtifactLibraryChange?: (available: boolean | undefined) => void;
+  onSessionOrganizationChange?: (available: boolean) => void;
+  sessionOrganization?: ManagedWorkspaceSessionOrganization;
   onOpenArtifactLibrary?: (workspaceId: string, workspaceLabel: string) => void;
   onOpenExtensions?: () => void;
   onOpenGit?: (
@@ -287,6 +319,16 @@ export function ManagedWorkspaceNavigation({
   useEffect(() => {
     onArtifactLibraryChange?.(artifactLibrarySupported);
   }, [artifactLibrarySupported, onArtifactLibraryChange]);
+  const sessionOrganizationSupported = Boolean(
+    currentDataScope &&
+      supported &&
+      workspacePage?.sessionOrganization === true &&
+      provider.organization,
+  );
+  useEffect(() => {
+    onSessionOrganizationChange?.(sessionOrganizationSupported);
+  }, [sessionOrganizationSupported, onSessionOrganizationChange]);
+  const [pinnedExpanded, setPinnedExpanded] = useState(true);
   const [prScope, setPrScope] = useState<{
     provider: ManagedAgentProvider;
     clientId: string;
@@ -625,6 +667,31 @@ export function ManagedWorkspaceNavigation({
   const hasWorkerContext =
     hasWorkerWorkspaceContext(personalWorkerCatalog, workspaces) ||
     sessions.some((s) => isPersonalWorkerWorkspaceId(s.workspace?.workspaceId));
+  const filteredPinnedSessions = useMemo(() => {
+    if (!sessionOrganization?.supported) return [];
+    const base = sessionOrganization.pinnedSessions;
+    const byWorkspace = workspaceFilterId
+      ? base.filter((row) => row.workspace?.workspaceId === workspaceFilterId)
+      : base;
+    if (!query) return byWorkspace;
+    return byWorkspace.filter((row) => {
+      const wsId = row.workspace?.workspaceId;
+      const wsLabel =
+        (wsId && knownNames.get(wsId)) ||
+        workspaces.find((w) => w.workspaceId === wsId)?.displayName ||
+        '';
+      return `${row.title} ${row.sessionId} ${wsLabel}`
+        .toLocaleLowerCase()
+        .includes(query);
+    });
+  }, [
+    sessionOrganization?.supported,
+    sessionOrganization?.pinnedSessions,
+    workspaceFilterId,
+    query,
+    knownNames,
+    workspaces,
+  ]);
   if (workspaceFilterId === '__none__') {
     return null;
   }
@@ -645,6 +712,41 @@ export function ManagedWorkspaceNavigation({
         <p role="status" className={sectionStyles.empty}>
           {t('managed.loading')}
         </p>
+      )}
+      {sessionOrganization?.supported && filteredPinnedSessions.length > 0 && (
+        <div data-managed-pinned-sessions="">
+          <SessionGroupSection
+            id="managed-pinned"
+            label={t('sidebar.pinnedSessions')}
+            count={filteredPinnedSessions.length}
+            icon={<PinIcon size={12} aria-hidden="true" />}
+            expanded={pinnedExpanded || Boolean(query)}
+            limitSessions={false}
+            onToggle={() => setPinnedExpanded((current) => !current)}
+          >
+            {filteredPinnedSessions.map((session) => {
+              const wsId = session.workspace?.workspaceId;
+              const wsLabel =
+                (wsId &&
+                  (workspaces.find((w) => w.workspaceId === wsId)
+                    ?.displayName ||
+                    knownNames.get(wsId))) ||
+                wsId;
+              return (
+                <ManagedSessionNavigationRow
+                  key={`pinned:${session.sessionId}`}
+                  session={session}
+                  active={active && sessionId === session.sessionId}
+                  workspaceLabel={wsLabel}
+                  completedUnread={completedUnreadIds?.has(session.sessionId)}
+                  onRefreshPrs={getRefreshPrsAction?.(session)}
+                  onSelect={() => onSelectSession(session.sessionId, wsId)}
+                  actions={renderSessionActions?.(session)}
+                />
+              );
+            })}
+          </SessionGroupSection>
+        </div>
       )}
       {visibleGroups.map(([id, group]) => {
         const label =
@@ -927,6 +1029,35 @@ export function ManagedWorkspaceNavigation({
             completedUnreadIds={completedUnreadIds}
             getRefreshPrsAction={getRefreshPrsAction}
             renderSessionActions={renderSessionActions}
+            customGroups={
+              sessionOrganization?.supported && id
+                ? (sessionOrganization.groupsByWorkspace.get(id) ?? [])
+                : []
+            }
+            canManageGroups={Boolean(
+              sessionOrganization?.supported &&
+                id &&
+                group.workspace?.state === 'active' &&
+                group.workspace?.canCreateSession === true,
+            )}
+            groupActionsDisabled={sessionOrganization?.busy}
+            onCreateGroup={
+              sessionOrganization?.supported && id
+                ? () => sessionOrganization.onCreateGroup(id)
+                : undefined
+            }
+            onRenameGroup={
+              sessionOrganization?.supported && id
+                ? (targetGroup) =>
+                    sessionOrganization.onRenameGroup(id, targetGroup)
+                : undefined
+            }
+            onDeleteGroup={
+              sessionOrganization?.supported && id
+                ? (targetGroup) =>
+                    sessionOrganization.onDeleteGroup(id, targetGroup)
+                : undefined
+            }
           />
         );
         if (target && id) {
@@ -1042,6 +1173,12 @@ function ManagedWorkspaceGroup({
   completedUnreadIds,
   getRefreshPrsAction,
   renderSessionActions,
+  customGroups = [],
+  canManageGroups = false,
+  groupActionsDisabled = false,
+  onCreateGroup,
+  onRenameGroup,
+  onDeleteGroup,
 }: {
   wrapHeader?: (row: ReactElement) => ReactNode;
   mixed: boolean;
@@ -1090,8 +1227,26 @@ function ManagedWorkspaceGroup({
     session: ManagedAgentSessionSummary,
   ) => (() => Promise<void> | void) | undefined;
   renderSessionActions?: (session: ManagedAgentSessionSummary) => ReactNode;
+  customGroups?: readonly ManagedSessionGroup[];
+  canManageGroups?: boolean;
+  groupActionsDisabled?: boolean;
+  onCreateGroup?: () => void;
+  onRenameGroup?: (group: ManagedSessionGroup) => void;
+  onDeleteGroup?: (group: ManagedSessionGroup) => void;
 }) {
   const { t } = useI18n();
+  const isTouchSheet = Boolean(useContext(ManagedSheetContext));
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const toggleGroupSection = useCallback((sectionId: string) => {
+    setCollapsedGroupIds((current) => {
+      const next = new Set(current);
+      if (next.has(sectionId)) next.delete(sectionId);
+      else next.add(sectionId);
+      return next;
+    });
+  }, []);
   const gitTrigger = useRef<HTMLButtonElement>(null);
   const gitMenu = useManagedGitMenu();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -1261,7 +1416,8 @@ function ManagedWorkspaceGroup({
           showGitMenu ||
           onOpenExtensions ||
           onOpenGitHubPrs ||
-          onOpenArtifactLibrary) ? (
+          onOpenArtifactLibrary ||
+          (canManageGroups && onCreateGroup)) ? (
           <div
             className={cn(
               sidebarStyles.workspaceHeaderActions,
@@ -1389,10 +1545,25 @@ function ManagedWorkspaceGroup({
                     {t('managed.artifactLibrary.title')}
                   </DropdownMenuItem>
                 )}
+                {canManageGroups && onCreateGroup && (
+                  <DropdownMenuItem
+                    disabled={groupActionsDisabled}
+                    onSelect={() => {
+                      menu.beginHandoff();
+                      onCreateGroup();
+                    }}
+                  >
+                    <FolderPlusIcon />
+                    {t('sidebar.groupCreate')}
+                  </DropdownMenuItem>
+                )}
                 {(showGitMenu ||
                   extensions ||
                   onOpenGitHubPrs ||
-                  onOpenArtifactLibrary) && <DropdownMenuSeparator />}
+                  onOpenArtifactLibrary ||
+                  (canManageGroups && onCreateGroup)) && (
+                  <DropdownMenuSeparator />
+                )}
                 <DropdownMenuItem onSelect={() => showDialog('details')}>
                   <InfoIcon />
                   {t('managed.workspaceDetails')}
@@ -1481,21 +1652,130 @@ function ManagedWorkspaceGroup({
           </div>
         ) : undefined
       }
-      isEmpty={!sessions.length}
+      isEmpty={!sessions.length && !customGroups.length}
       emptyLabel={t('sidebar.noSessions')}
     >
-      {sessions.map((session) => (
-        <ManagedSessionNavigationRow
-          key={session.sessionId}
-          session={session}
-          active={active && sessionId === session.sessionId}
-          workspaceLabel={label}
-          completedUnread={completedUnreadIds?.has(session.sessionId)}
-          onRefreshPrs={getRefreshPrsAction?.(session)}
-          onSelect={() => onSelectSession(session.sessionId, workspaceId)}
-          actions={renderSessionActions?.(session)}
-        />
-      ))}
+      {(() => {
+        const renderRow = (session: ManagedAgentSessionSummary) => (
+          <ManagedSessionNavigationRow
+            key={session.sessionId}
+            session={session}
+            active={active && sessionId === session.sessionId}
+            workspaceLabel={label}
+            completedUnread={completedUnreadIds?.has(session.sessionId)}
+            onRefreshPrs={getRefreshPrsAction?.(session)}
+            onSelect={() => onSelectSession(session.sessionId, workspaceId)}
+            actions={renderSessionActions?.(session)}
+          />
+        );
+        const sessionsByColor = new Map<
+          ManagedSessionGroupPresetColor,
+          ManagedAgentSessionSummary[]
+        >();
+        const uncolored: ManagedAgentSessionSummary[] = [];
+        for (const session of sessions) {
+          if (
+            session.color &&
+            MANAGED_SESSION_GROUP_COLORS.includes(session.color)
+          ) {
+            const bucket = sessionsByColor.get(session.color) ?? [];
+            bucket.push(session);
+            sessionsByColor.set(session.color, bucket);
+          } else {
+            uncolored.push(session);
+          }
+        }
+        const hasOrganizationSections =
+          customGroups.length > 0 || sessionsByColor.size > 0;
+        if (!hasOrganizationSections) {
+          return sessions.map(renderRow);
+        }
+        const knownGroupIds = new Set(customGroups.map((g) => g.id));
+        const sessionsByGroup = new Map<string, ManagedAgentSessionSummary[]>();
+        const ungrouped: ManagedAgentSessionSummary[] = [];
+        for (const session of uncolored) {
+          if (session.groupId && knownGroupIds.has(session.groupId)) {
+            const bucket = sessionsByGroup.get(session.groupId) ?? [];
+            bucket.push(session);
+            sessionsByGroup.set(session.groupId, bucket);
+          } else {
+            ungrouped.push(session);
+          }
+        }
+        const isExpanded = (
+          sectionId: string,
+          sectionSessions: readonly ManagedAgentSessionSummary[],
+        ) =>
+          searchActive ||
+          (active &&
+            sectionSessions.some((item) => item.sessionId === sessionId)) ||
+          !collapsedGroupIds.has(sectionId);
+        return (
+          <>
+            {MANAGED_SESSION_GROUP_COLORS.map((preset) => {
+              const bucket = sessionsByColor.get(preset);
+              if (!bucket?.length) return null;
+              const sectionId = `color:${preset}`;
+              return (
+                <SessionGroupSection
+                  key={sectionId}
+                  id={sectionId}
+                  label={t(`sidebar.groupColor.${preset}`)}
+                  count={bucket.length}
+                  color={preset}
+                  expanded={isExpanded(sectionId, bucket)}
+                  onToggle={() => toggleGroupSection(sectionId)}
+                >
+                  {bucket.map(renderRow)}
+                </SessionGroupSection>
+              );
+            })}
+            {customGroups.map((group) => {
+              const bucket = sessionsByGroup.get(group.id) ?? [];
+              const sectionId = `group:${group.id}`;
+              return (
+                <SessionGroupSection
+                  key={group.id}
+                  id={sectionId}
+                  label={group.name}
+                  count={bucket.length}
+                  color={group.color as DaemonSessionGroupColor}
+                  expanded={isExpanded(sectionId, bucket)}
+                  onToggle={() => toggleGroupSection(sectionId)}
+                  onRename={
+                    canManageGroups && onRenameGroup
+                      ? () => onRenameGroup(group)
+                      : undefined
+                  }
+                  onDelete={
+                    canManageGroups && onDeleteGroup
+                      ? () => onDeleteGroup(group)
+                      : undefined
+                  }
+                  renameLabel={t('sidebar.groupRename')}
+                  deleteLabel={t('sidebar.groupDelete')}
+                  actionsDisabled={groupActionsDisabled}
+                  isTouchActions={isTouchSheet}
+                >
+                  {bucket.map(renderRow)}
+                </SessionGroupSection>
+              );
+            })}
+            {ungrouped.length > 0 && (
+              <SessionGroupSection
+                key="ungrouped"
+                id="ungrouped"
+                label={t('sidebar.groupUngrouped')}
+                count={ungrouped.length}
+                expanded={isExpanded('ungrouped', ungrouped)}
+                onToggle={() => toggleGroupSection('ungrouped')}
+              >
+                {ungrouped.map(renderRow)}
+              </SessionGroupSection>
+            )}
+          </>
+        );
+      })()}
     </WorkspaceGroup>
   );
 }

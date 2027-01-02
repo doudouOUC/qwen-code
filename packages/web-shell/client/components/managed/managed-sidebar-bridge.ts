@@ -267,6 +267,72 @@ function applySummaryCounters(
   return target;
 }
 
+function organizationTimestamp(session: ManagedAgentSessionSummary): number {
+  const parsed = session.organizationUpdatedAt
+    ? Date.parse(session.organizationUpdatedAt)
+    : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : -1;
+}
+
+function hasOrganizationMetadata(session: ManagedAgentSessionSummary): boolean {
+  return (
+    session.isPinned !== undefined ||
+    session.pinnedAt !== undefined ||
+    session.groupId !== undefined ||
+    session.color !== undefined ||
+    session.organizationUpdatedAt !== undefined
+  );
+}
+
+function applyOrganizationFields(
+  target: ManagedAgentSessionSummary,
+  source: ManagedAgentSessionSummary,
+): ManagedAgentSessionSummary {
+  const next = { ...target };
+  if (source.isPinned !== undefined) next.isPinned = source.isPinned;
+  else delete next.isPinned;
+  if (source.pinnedAt !== undefined) next.pinnedAt = source.pinnedAt;
+  else delete next.pinnedAt;
+  if (source.groupId !== undefined) next.groupId = source.groupId;
+  else delete next.groupId;
+  if (source.color !== undefined) next.color = source.color;
+  else delete next.color;
+  if (source.organizationUpdatedAt !== undefined) {
+    next.organizationUpdatedAt = source.organizationUpdatedAt;
+  } else {
+    delete next.organizationUpdatedAt;
+  }
+  return next;
+}
+
+/**
+ * Organization mutations intentionally leave `session.updatedAt` unchanged so
+ * activity ordering is unaffected; reconcile organization fields by their own
+ * `organizationUpdatedAt` clock so stale polls never revert newer edits.
+ */
+export function preserveNewerSessionOrganization(
+  base: ManagedAgentSessionSummary,
+  candidate: ManagedAgentSessionSummary,
+): ManagedAgentSessionSummary {
+  if (base.workspace?.workspaceId !== candidate.workspace?.workspaceId) {
+    return base;
+  }
+  const baseTime = organizationTimestamp(base);
+  const candidateTime = organizationTimestamp(candidate);
+  if (candidateTime > baseTime) {
+    return applyOrganizationFields(base, candidate);
+  }
+  if (
+    candidateTime === baseTime &&
+    candidateTime < 0 &&
+    !hasOrganizationMetadata(base) &&
+    hasOrganizationMetadata(candidate)
+  ) {
+    return applyOrganizationFields(base, candidate);
+  }
+  return base;
+}
+
 function mergeSameTimestampCatalogSummary(
   previous: ManagedAgentSessionSummary,
   incoming: ManagedAgentSessionSummary,
@@ -274,10 +340,13 @@ function mergeSameTimestampCatalogSummary(
   const prevSeq = previous.lastSequence ?? 0;
   const nextSeq = incoming.lastSequence ?? 0;
   if (nextSeq > prevSeq) {
-    return incoming;
+    return preserveNewerSessionOrganization(incoming, previous);
   }
   if (nextSeq < prevSeq) {
-    return withManagedListAttention(previous, incoming);
+    return preserveNewerSessionOrganization(
+      withManagedListAttention(previous, incoming),
+      incoming,
+    );
   }
   const next = applySummaryCounters(
     { ...withManagedListAttention(previous, incoming) },
@@ -299,7 +368,7 @@ function mergeSameTimestampCatalogSummary(
   ) {
     next.lastTurnStartedAt = incoming.lastTurnStartedAt;
   }
-  return next;
+  return preserveNewerSessionOrganization(next, incoming);
 }
 
 function isCurrentBackgroundRead(
@@ -326,9 +395,17 @@ export function mergeManagedBackgroundSession(
 ): ManagedAgentSessionSummary {
   const current =
     detail && isCurrentBackgroundRead(row, detail)
-      ? withManagedListAttention(detail, row)
-      : row;
-  if (!list || !isCurrentBackgroundRead(current, list)) return current;
+      ? preserveNewerSessionOrganization(
+          withManagedListAttention(detail, row),
+          row,
+        )
+      : detail
+        ? preserveNewerSessionOrganization(row, detail)
+        : row;
+  if (!list) return current;
+  if (!isCurrentBackgroundRead(current, list)) {
+    return preserveNewerSessionOrganization(current, list);
+  }
   // A background page is a patch, not a replacement: omission cannot resolve a request.
   const pendingApproval =
     typeof list.pendingApproval === 'boolean'
@@ -338,8 +415,11 @@ export function mergeManagedBackgroundSession(
     typeof list.pendingQuestion === 'boolean'
       ? list.pendingQuestion
       : current.pendingQuestion;
-  return applySummaryCounters(
-    { ...current, pendingApproval, pendingQuestion },
+  return preserveNewerSessionOrganization(
+    applySummaryCounters(
+      { ...current, pendingApproval, pendingQuestion },
+      list,
+    ),
     list,
   );
 }
@@ -685,12 +765,15 @@ export function replaceManagedSessionCatalog(
       return session;
     }
     if (previous.updatedAt > session.updatedAt) {
-      return withManagedListAttention(previous, session);
+      return preserveNewerSessionOrganization(
+        withManagedListAttention(previous, session),
+        session,
+      );
     }
     if (previous.updatedAt === session.updatedAt) {
       return mergeSameTimestampCatalogSummary(previous, session);
     }
-    return session;
+    return preserveNewerSessionOrganization(session, previous);
   });
 }
 
@@ -774,7 +857,10 @@ export function syncManagedSessionSummary(
     !sameWorkspace || isCurrentBackgroundRead(previous, summary)
       ? summary
       : previous;
-  const next = withManagedListAttention(base, previous);
+  const next = preserveNewerSessionOrganization(
+    withManagedListAttention(base, previous),
+    base === summary ? previous : summary,
+  );
   if (valuesEqual(previous, next)) return rows;
   return rows.map((row) => (row === previous ? next : row));
 }

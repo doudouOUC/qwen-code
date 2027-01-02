@@ -39,6 +39,7 @@ export const MANAGED_CHAT_CAPABILITY_MAP: Record<
   terminal: ['terminal'],
   userShell: [],
   clientFiles: [],
+  sessionOrganization: [],
 };
 
 // The managed `terminal` capability is tri-state (boolean | null): null and

@@ -78,6 +78,26 @@ public interface SessionQueryStore {
     public SessionPage listSessions(String tenantId, String actorId, Long beforeCreatedAt,
             String beforeSessionId, int limit, String archiveState, String titleQuery);
 
+    record OrganizedSessionCursor(String section, Long createdAt, String sessionId) {
+    }
+
+    record OrganizedSessionPage(SessionPage page, OrganizedSessionCursor nextCursor) {
+    }
+
+    default OrganizedSessionPage listOrganizedSessions(String tenantId, String actorId,
+            OrganizedSessionCursor cursor, int limit, String archiveState, String titleQuery,
+            String workspaceId, String view, String group) {
+        SessionPage page = listSessions(tenantId, actorId,
+                cursor == null ? null : cursor.createdAt(),
+                cursor == null ? null : cursor.sessionId(),
+                limit, archiveState, titleQuery);
+        OrganizedSessionCursor next = page.hasMore() && !page.sessions().isEmpty()
+                ? new OrganizedSessionCursor("A", page.sessions().getLast().createdAt(),
+                        page.sessions().getLast().sessionId())
+                : null;
+        return new OrganizedSessionPage(page, next);
+    }
+
     public default SessionSearchResult searchSessions(String tenantId, String actorId,
             String query, String archiveState, String workspaceId,
             boolean unassignedOnly, int limit) {

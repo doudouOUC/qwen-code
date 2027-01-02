@@ -707,6 +707,7 @@ final class AgentLifecycleOperations {
                 throw new IllegalStateException("Workspace deletion requires a closed Session");
             }
             ToolPublicationRetentionStore.retire(jdbc, tenantId, sessionId, operationId);
+            JdbcManagedSessionOrganizationStore.deleteForSession(jdbc, tenantId, sessionId);
         }
         switch (operation.kind()) {
             case CLOSE, ARCHIVE -> jdbc.update("UPDATE ma_session"

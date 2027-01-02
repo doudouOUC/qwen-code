@@ -153,6 +153,7 @@ import {
 } from './managed-sidebar-bridge';
 import { ListLoadMore } from '../../sidebar-core/AsyncListFeedback';
 import { useManagedActionQueue } from './use-managed-action-queue';
+import { useManagedSessionOrganizationController } from './session-organization/ManagedSessionOrganizationController';
 import { ManagedWorkspaceNavigation } from './ManagedWorkspaceNavigation';
 import { useManagedGitCatalog } from './managed-git-session';
 import {
@@ -1319,6 +1320,7 @@ function ManagedSessionsContent({
         lifecycle={Boolean(provider.lifecycle)}
         state={lifecycle.states[session.sessionId]}
         exporting={exporting[session.sessionId]}
+        organization={sessionOrg.sessionActionOrganization(session)}
         onAction={workersNav.leave(lifecycleAction)}
         onConfirm={workersNav.leave(lifecycle.confirm)}
         onRename={
@@ -3235,6 +3237,19 @@ function ManagedSessionsContent({
   const catalogSessions = grouped
     ? unfilteredSessions.filter(inArchiveState)
     : [];
+  const sessionOrg = useManagedSessionOrganizationController({
+    provider,
+    clientId,
+    archiveState,
+    grouped: Boolean(grouped),
+    workspaces: gitWorkspaces,
+    sessions: catalogSessions,
+    revision: listRevision + workspaceRevision,
+    setSessions,
+    setUnfilteredSessions,
+    setArchivedSummaries,
+    onError: (message) => setError(message, true),
+  });
   const listBody = (
     <>
       {listError && (
@@ -3335,6 +3350,8 @@ function ManagedSessionsContent({
           onArtifactLibraryChange={
             gateway || onSidebarSnapshotChange ? setCanOpenLibrary : undefined
           }
+          onSessionOrganizationChange={sessionOrg.setSupported}
+          sessionOrganization={sessionOrg.navigationOrganization}
           onOpenArtifactLibrary={
             hostInteractive
               ? (workspaceId, label) => {
@@ -5338,6 +5355,7 @@ function ManagedSessionsContent({
               }}
             />
           )}
+        {sessionOrg.dialogs}
         {childView &&
           childView.provider === provider &&
           childView.clientId === clientId &&

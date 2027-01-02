@@ -389,6 +389,45 @@ export class JavaManagedAgentClient {
     );
   }
 
+  updateSessionOrganization(
+    request: Schemas['WebShellSessionOrganizationUpdateRequest'],
+    signal?: AbortSignal,
+  ): Promise<Schemas['SessionOrganization']> {
+    return this.post('/sessions/organization/update', request, signal);
+  }
+
+  listWorkspaceSessionGroups(
+    workspaceId: string,
+    signal?: AbortSignal,
+  ): Promise<Schemas['SessionGroupCatalog']> {
+    return this.post(
+      '/workspaces/session-groups/query',
+      { workspaceId },
+      signal,
+    );
+  }
+
+  createWorkspaceSessionGroup(
+    request: Schemas['WebShellSessionGroupCreateRequest'],
+    signal?: AbortSignal,
+  ): Promise<Schemas['SessionGroupSingle']> {
+    return this.post('/workspaces/session-groups/create', request, signal);
+  }
+
+  updateWorkspaceSessionGroup(
+    request: Schemas['WebShellSessionGroupUpdateRequest'],
+    signal?: AbortSignal,
+  ): Promise<Schemas['SessionGroupSingle']> {
+    return this.post('/workspaces/session-groups/update', request, signal);
+  }
+
+  deleteWorkspaceSessionGroup(
+    request: Schemas['WebShellSessionGroupDeleteRequest'],
+    signal?: AbortSignal,
+  ): Promise<Schemas['SessionGroupDelete']> {
+    return this.post('/workspaces/session-groups/delete', request, signal);
+  }
+
   bindSessionPr(
     request: {
       sessionId: string;

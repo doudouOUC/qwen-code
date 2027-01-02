@@ -207,7 +207,29 @@ public final class ApiModels {
             @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("foreground_shell") Boolean foregroundShell,
             @JsonProperty("context_compression") boolean contextCompression,
             @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("child_agents") Boolean childAgents,
-            boolean btw, boolean recap) {
+            boolean btw, boolean recap,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("session_organization") Boolean sessionOrganization) {
+        public SessionCapabilities(
+                boolean items,
+                boolean snapshots,
+                boolean artifacts,
+                boolean resync,
+                boolean sessionLifecycle,
+                boolean tasks,
+                boolean actions,
+                boolean sessionClose,
+                boolean sessionArchive,
+                boolean sessionUnarchive,
+                boolean sessionDelete,
+                Boolean foregroundShell,
+                boolean contextCompression,
+                Boolean childAgents,
+                boolean btw,
+                boolean recap) {
+            this(items, snapshots, artifacts, resync, sessionLifecycle, tasks, actions,
+                    sessionClose, sessionArchive, sessionUnarchive, sessionDelete, foregroundShell,
+                    contextCompression, childAgents, btw, recap, null);
+        }
     }
 
     public record WebShellSessionCapabilities(boolean tasks, boolean artifacts, boolean actions,
@@ -222,7 +244,21 @@ public final class ApiModels {
             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean terminal,
             @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("userShell") Boolean userShell,
             boolean clientFiles,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean componentTimings) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean componentTimings,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean sessionOrganization) {
+        public WebShellSessionCapabilities(boolean tasks, boolean artifacts, boolean actions,
+                boolean workspaceTurns, boolean sessionClose, boolean sessionArchive,
+                boolean sessionUnarchive, boolean sessionDelete, boolean cwdChange,
+                Boolean foregroundShell, Boolean modelChange, Boolean approvalModeChange,
+                Boolean inputAttachments, Boolean rename, boolean contextCompression,
+                Boolean childAgents, boolean btw, boolean recap, Boolean terminal,
+                Boolean userShell, boolean clientFiles, Boolean componentTimings) {
+            this(tasks, artifacts, actions, workspaceTurns, sessionClose, sessionArchive,
+                    sessionUnarchive, sessionDelete, cwdChange, foregroundShell, modelChange,
+                    approvalModeChange, inputAttachments, rename, contextCompression,
+                    childAgents, btw, recap, terminal, userShell, clientFiles, componentTimings, null);
+        }
+
         public WebShellSessionCapabilities(boolean tasks, boolean artifacts, boolean actions,
                 boolean workspaceTurns, boolean sessionClose, boolean sessionArchive,
                 boolean sessionUnarchive, boolean sessionDelete, boolean cwdChange,
@@ -233,7 +269,7 @@ public final class ApiModels {
             this(tasks, artifacts, actions, workspaceTurns, sessionClose, sessionArchive,
                     sessionUnarchive, sessionDelete, cwdChange, foregroundShell, modelChange,
                     approvalModeChange, inputAttachments, rename, contextCompression,
-                    childAgents, btw, recap, terminal, userShell, clientFiles, null);
+                    childAgents, btw, recap, terminal, userShell, clientFiles, null, null);
         }
 
         @JsonProperty("actionQueryBatch")
@@ -268,13 +304,34 @@ public final class ApiModels {
             SessionRecovery recovery,
             PublicSessionWorktree worktree,
             @JsonProperty("memory_store_id") String memoryStoreId,
-            @JsonProperty("owner_only") Boolean ownerOnly) {
+            @JsonProperty("owner_only") Boolean ownerOnly,
+            @JsonProperty("is_pinned") Boolean isPinned,
+            @JsonProperty("pinned_at") String pinnedAt,
+            @JsonProperty("group_id") String groupId,
+            String color,
+            @JsonProperty("organization_updated_at") String organizationUpdatedAt) {
+        public PublicSession(String id, String object,
+                String agentId, String agentRevision, String agentDefinitionDigest,
+                String status, long createdAt, long updatedAt, Map<String, Object> metadata,
+                PublicTurn activeTurn, long lastEventId, long replayFloorSequence,
+                long snapshotThroughSequence, SessionCapabilities capabilities,
+                PublicWorkspace workspace, Long compactionRevision,
+                String contextCompressionOperationId, SessionRecovery recovery,
+                PublicSessionWorktree worktree, String memoryStoreId, Boolean ownerOnly) {
+            this(id, object, agentId, agentRevision, agentDefinitionDigest, status,
+                    createdAt, updatedAt, metadata, activeTurn, lastEventId, replayFloorSequence,
+                    snapshotThroughSequence, capabilities, workspace, compactionRevision,
+                    contextCompressionOperationId, recovery, worktree, memoryStoreId, ownerOnly,
+                    null, null, null, null, null);
+        }
+
         public PublicSession withRecovery(SessionRecovery value) {
             return new PublicSession(id, object, agentId, agentRevision,
                     agentDefinitionDigest, status, createdAt, updatedAt,
                     metadata, activeTurn, lastEventId, replayFloorSequence,
                     snapshotThroughSequence, capabilities, workspace,
-                    compactionRevision, contextCompressionOperationId, value, worktree, memoryStoreId, ownerOnly);
+                    compactionRevision, contextCompressionOperationId, value, worktree, memoryStoreId, ownerOnly,
+                    isPinned, pinnedAt, groupId, color, organizationUpdatedAt);
         }
 
         public PublicSession withWorktree(SessionWorktreeStore.Descriptor value) {
@@ -285,7 +342,18 @@ public final class ApiModels {
                     compactionRevision, contextCompressionOperationId, recovery,
                     value == null ? null : new PublicSessionWorktree(value.id(), value.sessionId(), value.workspaceId(),
                             value.state(), value.branch(), value.baseCommit(), value.cwdRelative(), value.operationId(),
-                            value.revision(), value.errorCode()), memoryStoreId, ownerOnly);
+                            value.revision(), value.errorCode()), memoryStoreId, ownerOnly,
+                    isPinned, pinnedAt, groupId, color, organizationUpdatedAt);
+        }
+
+        public PublicSession withOrganization(Boolean pinned, String pinnedTime,
+                String group, String sessionColor, String orgUpdatedTime) {
+            return new PublicSession(id, object, agentId, agentRevision,
+                    agentDefinitionDigest, status, createdAt, updatedAt,
+                    metadata, activeTurn, lastEventId, replayFloorSequence,
+                    snapshotThroughSequence, capabilities, workspace,
+                    compactionRevision, contextCompressionOperationId, recovery, worktree, memoryStoreId, ownerOnly,
+                    pinned, pinnedTime, group, sessionColor, orgUpdatedTime);
         }
     }
 
@@ -416,10 +484,43 @@ public final class ApiModels {
     }
 
     public record WebShellListRequest(String cursor, Integer limit, String archiveState,
-            String titleQuery) {
-        public WebShellListRequest(String cursor, Integer limit, String archiveState) {
-            this(cursor, limit, archiveState, null);
+            String titleQuery, String view, String group, String workspaceId) {
+        public WebShellListRequest(String cursor, Integer limit, String archiveState, String titleQuery) {
+            this(cursor, limit, archiveState, titleQuery, null, null, null);
         }
+
+        public WebShellListRequest(String cursor, Integer limit, String archiveState) {
+            this(cursor, limit, archiveState, null, null, null, null);
+        }
+    }
+
+    public record SessionGroupResponse(
+            String id,
+            String name,
+            String color,
+            long order,
+            String createdAt,
+            String updatedAt) {
+    }
+
+    public record SessionGroupCatalogResponse(
+            List<SessionGroupResponse> groups,
+            List<String> colorOptions) {
+    }
+
+    public record SessionGroupSingleResponse(SessionGroupResponse group) {
+    }
+
+    public record SessionGroupDeleteResponse(boolean deleted) {
+    }
+
+    public record SessionOrganizationResponse(
+            String sessionId,
+            @JsonInclude(JsonInclude.Include.ALWAYS) String groupId,
+            @JsonInclude(JsonInclude.Include.ALWAYS) String color,
+            boolean isPinned,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String pinnedAt,
+            String updatedAt) {
     }
 
     public record WebShellSessionSearchRequest(String query, String archiveState,
@@ -875,14 +976,37 @@ public final class ApiModels {
             SessionWorktreeStore.Descriptor worktree,
             List<WebShellSessionPr> prs, Boolean pendingApproval, Boolean pendingQuestion,
             Integer queuedMessageCount, Boolean hasRunningBackgroundTasks,
-            Integer childSessionCount) {
+            Integer childSessionCount, Boolean isPinned, String pinnedAt,
+            String groupId, String color, String organizationUpdatedAt) {
+        public WebShellSession(String sessionId, String title,
+                String agentId, String status, long createdAt, long updatedAt,
+                WebShellTurn activeTurn, Object environment, long lastSequence,
+                WebShellWorkspace workspace,
+                WebShellSessionCapabilities capabilities, String approvalMode,
+                WebShellModelContext modelContext, WebShellModelSelection modelSelection,
+                Long approvalRevision, String initialApprovalMode, boolean planMode, boolean planModeSupported,
+                Long compactionRevision, String contextCompressionOperationId,
+                WebShellLifecycleOperation lifecycleOperation, SessionRecovery recovery,
+                SessionWorktreeStore.Descriptor worktree,
+                List<WebShellSessionPr> prs, Boolean pendingApproval, Boolean pendingQuestion,
+                Integer queuedMessageCount, Boolean hasRunningBackgroundTasks,
+                Integer childSessionCount) {
+            this(sessionId, title, agentId, status, createdAt, updatedAt, activeTurn, environment,
+                    lastSequence, workspace, capabilities, approvalMode, modelContext, modelSelection,
+                    approvalRevision, initialApprovalMode, planMode, planModeSupported, compactionRevision,
+                    contextCompressionOperationId, lifecycleOperation, recovery, worktree, prs,
+                    pendingApproval, pendingQuestion, queuedMessageCount, hasRunningBackgroundTasks,
+                    childSessionCount, null, null, null, null, null);
+        }
+
         public WebShellSession withAttention(boolean approval, boolean question) {
             return new WebShellSession(sessionId, title, agentId, status, createdAt, updatedAt,
                     activeTurn, environment, lastSequence, workspace, capabilities, approvalMode,
                     modelContext, modelSelection, approvalRevision, initialApprovalMode, planMode,
                     planModeSupported, compactionRevision, contextCompressionOperationId,
                     lifecycleOperation, recovery, worktree, prs, approval, question,
-                    queuedMessageCount, hasRunningBackgroundTasks, childSessionCount);
+                    queuedMessageCount, hasRunningBackgroundTasks, childSessionCount,
+                    isPinned, pinnedAt, groupId, color, organizationUpdatedAt);
         }
 
         public WebShellSession(String sessionId, String title, String agentId, String status,
@@ -959,7 +1083,8 @@ public final class ApiModels {
                     modelSelection, approvalRevision, initialApprovalMode,
                     planMode, planModeSupported, compactionRevision, contextCompressionOperationId,
                     lifecycleOperation, value, worktree, prs, pendingApproval, pendingQuestion,
-                    queuedMessageCount, hasRunningBackgroundTasks, childSessionCount);
+                    queuedMessageCount, hasRunningBackgroundTasks, childSessionCount,
+                    isPinned, pinnedAt, groupId, color, organizationUpdatedAt);
         }
 
         public WebShellSession withWorktree(SessionWorktreeStore.Descriptor value) {
@@ -969,7 +1094,8 @@ public final class ApiModels {
                     modelSelection, approvalRevision, initialApprovalMode,
                     planMode, planModeSupported, compactionRevision, contextCompressionOperationId,
                     lifecycleOperation, recovery, value, prs, pendingApproval, pendingQuestion,
-                    queuedMessageCount, hasRunningBackgroundTasks, childSessionCount);
+                    queuedMessageCount, hasRunningBackgroundTasks, childSessionCount,
+                    isPinned, pinnedAt, groupId, color, organizationUpdatedAt);
         }
 
         public WebShellSession withPrs(List<WebShellSessionPr> value) {
@@ -980,7 +1106,8 @@ public final class ApiModels {
                     planMode, planModeSupported, compactionRevision, contextCompressionOperationId,
                     lifecycleOperation, recovery, worktree,
                     value == null || value.isEmpty() ? null : List.copyOf(value), pendingApproval, pendingQuestion,
-                    queuedMessageCount, hasRunningBackgroundTasks, childSessionCount);
+                    queuedMessageCount, hasRunningBackgroundTasks, childSessionCount,
+                    isPinned, pinnedAt, groupId, color, organizationUpdatedAt);
         }
 
         public WebShellSession withSummaryMetrics(
@@ -993,7 +1120,20 @@ public final class ApiModels {
                     lifecycleOperation, recovery, worktree, prs, pendingApproval, pendingQuestion,
                     queuedMessages != null && queuedMessages > 0 ? queuedMessages : null,
                     Boolean.TRUE.equals(runningBackgroundTasks) ? Boolean.TRUE : null,
-                    childSessions != null && childSessions > 0 ? childSessions : null);
+                    childSessions != null && childSessions > 0 ? childSessions : null,
+                    isPinned, pinnedAt, groupId, color, organizationUpdatedAt);
+        }
+
+        public WebShellSession withOrganization(Boolean pinned, String pinnedTime,
+                String group, String sessionColor, String orgUpdatedTime) {
+            return new WebShellSession(sessionId, title, agentId, status,
+                    createdAt, updatedAt, activeTurn, environment, lastSequence,
+                    workspace, capabilities, approvalMode, modelContext,
+                    modelSelection, approvalRevision, initialApprovalMode,
+                    planMode, planModeSupported, compactionRevision, contextCompressionOperationId,
+                    lifecycleOperation, recovery, worktree, prs, pendingApproval, pendingQuestion,
+                    queuedMessageCount, hasRunningBackgroundTasks, childSessionCount,
+                    pinned, pinnedTime, group, sessionColor, orgUpdatedTime);
         }
     }
 

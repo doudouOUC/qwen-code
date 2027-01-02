@@ -1147,6 +1147,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agent/web-shell/v1/sessions/organization/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Update session pinning, group, or color. */
+        post: operations["webShellUpdateSessionOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent/web-shell/v1/sessions/rename": {
         parameters: {
             query?: never;
@@ -2194,6 +2211,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agent/web-shell/v1/workspaces/session-groups/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description List custom session groups for a Workspace. */
+        post: operations["webShellListWorkspaceSessionGroups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/web-shell/v1/workspaces/session-groups/create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Create a custom session group in a Workspace. */
+        post: operations["webShellCreateWorkspaceSessionGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/web-shell/v1/workspaces/session-groups/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Update a custom session group in a Workspace. */
+        post: operations["webShellUpdateWorkspaceSessionGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/web-shell/v1/workspaces/session-groups/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Delete a custom session group and clear groupId on its Sessions. */
+        post: operations["webShellDeleteWorkspaceSessionGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent/web-shell/v1/workspaces/query": {
         parameters: {
             query?: never;
@@ -2550,8 +2635,7 @@ export interface components {
             coverageStartSequence: string | null;
             coveredThroughSequence: string | null;
             startedAt: number | null;
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             coverageReasons: string[];
             /** @constant */
             kind: "files";
@@ -2619,36 +2703,35 @@ export interface components {
             traceId?: string | null;
         };
         ManagedActivityMeasurement: {
-            sourceSequence: string;
+            sourceSequence: components["schemas"]["DecimalString"];
             /** @enum {string} */
             availability: "available" | "partial" | "unsupported";
-            executionDurationMs: string | null;
+            executionDurationMs: components["schemas"]["DecimalString"] | null;
             file: {
                 /** @enum {string} */
                 operation: "read" | "write" | "edit";
                 /** @enum {string} */
                 status: "measured" | "unchanged" | "unmeasured";
-                modelLinesAdded: string | null;
-                modelLinesRemoved: string | null;
-                appliedLinesAdded: string | null;
-                appliedLinesRemoved: string | null;
+                modelLinesAdded: components["schemas"]["DecimalString"] | null;
+                modelLinesRemoved: components["schemas"]["DecimalString"] | null;
+                appliedLinesAdded: components["schemas"]["DecimalString"] | null;
+                appliedLinesRemoved: components["schemas"]["DecimalString"] | null;
             } | null;
         };
         ManagedActivityMeasurementTotals: {
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
-            recorded: string;
-            unsupported: string;
-            executionDurationMs: string;
-            executionDurationSamples: string;
-            fileSamples: string;
-            modelDiffSamples: string;
-            appliedDiffSamples: string;
-            modelLinesAdded: string;
-            modelLinesRemoved: string;
-            appliedLinesAdded: string;
-            appliedLinesRemoved: string;
-            partial: string;
+            availability: components["schemas"]["DiagnosticSectionStatus"];
+            recorded: components["schemas"]["DecimalString"];
+            unsupported: components["schemas"]["DecimalString"];
+            executionDurationMs: components["schemas"]["DecimalString"];
+            executionDurationSamples: components["schemas"]["DecimalString"];
+            fileSamples: components["schemas"]["DecimalString"];
+            modelDiffSamples: components["schemas"]["DecimalString"];
+            appliedDiffSamples: components["schemas"]["DecimalString"];
+            modelLinesAdded: components["schemas"]["DecimalString"];
+            modelLinesRemoved: components["schemas"]["DecimalString"];
+            appliedLinesAdded: components["schemas"]["DecimalString"];
+            appliedLinesRemoved: components["schemas"]["DecimalString"];
+            partial: components["schemas"]["DecimalString"];
         };
         ManagedActivityMetrics: {
             requested: number;
@@ -2696,8 +2779,7 @@ export interface components {
             coverageStartSequence: string | null;
             coveredThroughSequence: string | null;
             startedAt: number | null;
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             coverageReasons: string[];
             /** @constant */
             kind: "skills";
@@ -2768,7 +2850,7 @@ export interface components {
                 write: components["schemas"]["ManagedActivityMetrics"];
                 edit: components["schemas"]["ManagedActivityMetrics"];
             };
-            measurementStartSequence?: string;
+            measurementStartSequence?: components["schemas"]["DecimalString"];
         };
         ManagedActivityTimingTotals: {
             executionDurationMs: components["schemas"]["ManagedDiagnosticDecimalCounter"];
@@ -2786,8 +2868,7 @@ export interface components {
             coverageStartSequence: string | null;
             coveredThroughSequence: string | null;
             startedAt: number | null;
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             coverageReasons: string[];
             /** @constant */
             kind: "tools";
@@ -2801,19 +2882,19 @@ export interface components {
             attemptId: string;
             turnId: string;
             model: string;
-            observedAt: number;
-            inputTokens: number | null;
-            cachedTokens: number | null;
-            contextWindowSize: number | null;
+            observedAt: components["schemas"]["SafeNonNegInt"];
+            inputTokens: components["schemas"]["SafeNonNegInt"] | null;
+            cachedTokens: components["schemas"]["SafeNonNegInt"] | null;
+            contextWindowSize: components["schemas"]["SafePosInt"] | null;
             breakdown: {
-                systemPrompt: number;
-                builtinTools: number;
-                mcpTools: number;
-                instructionFiles: number;
-                memoryFiles: number;
-                skills: number;
-                startupContext: number;
-                messages: number;
+                systemPrompt: components["schemas"]["SafeNonNegInt"];
+                builtinTools: components["schemas"]["SafeNonNegInt"];
+                mcpTools: components["schemas"]["SafeNonNegInt"];
+                instructionFiles: components["schemas"]["SafeNonNegInt"];
+                memoryFiles: components["schemas"]["SafeNonNegInt"];
+                skills: components["schemas"]["SafeNonNegInt"];
+                startupContext: components["schemas"]["SafeNonNegInt"];
+                messages: components["schemas"]["SafeNonNegInt"];
             };
             thresholds: {
                 warn: number;
@@ -2824,7 +2905,7 @@ export interface components {
                 /** @enum {string} */
                 category: "systemPrompt" | "builtinTools" | "mcpTools" | "instructionFiles" | "memoryFiles" | "skills" | "startupContext" | "messages";
                 name: string;
-                tokens: number;
+                tokens: components["schemas"]["SafeNonNegInt"];
             }[];
             attributionComplete: boolean;
             detailsTruncated: boolean;
@@ -2833,8 +2914,7 @@ export interface components {
         ManagedDiagnosticActivityRollup: {
             /** @constant */
             scope: "subtree";
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             coverageReasons: string[];
             tools: components["schemas"]["ManagedDiagnosticToolRollup"][];
             otherTools?: components["schemas"]["ManagedDiagnosticToolRollup"];
@@ -2858,8 +2938,7 @@ export interface components {
             coverageStartSequence: string | null;
             coveredThroughSequence: string | null;
             startedAt: number | null;
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             coverageReasons: string[];
             rollup?: components["schemas"]["ManagedDiagnosticActivityRollup"];
             statistics: components["schemas"]["ManagedActivityStatistics"] | null;
@@ -2871,9 +2950,9 @@ export interface components {
             description: string | null;
             state: string;
             runtimeState: string | null;
-            createdAt: number;
-            startedAt: number | null;
-            settledAt: number | null;
+            createdAt: components["schemas"]["SafeNonNegInt"];
+            startedAt: components["schemas"]["SafeNonNegInt"] | null;
+            settledAt: components["schemas"]["SafeNonNegInt"] | null;
             predecessorTaskId?: string | null;
         };
         ManagedDiagnosticAgentSource: {
@@ -2884,19 +2963,17 @@ export interface components {
             /** @enum {string} */
             type: "child_agent" | "workflow";
             depth: number;
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             tokens: components["schemas"]["ManagedDiagnosticTokenCounters"];
             usageKnown: components["schemas"]["ManagedDiagnosticTokenCounters"];
-            latencyMs: number;
+            latencyMs: components["schemas"]["SafeNonNegInt"];
         };
         ManagedDiagnosticAgentTrace: {
             /** @constant */
             schemaVersion: 1;
             sessionId: string;
             readRevision: string | null;
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             coverageReasons: string[];
             /** @constant */
             scope: "direct-invocations";
@@ -2909,8 +2986,7 @@ export interface components {
             schemaVersion: 1;
             sessionId: string;
             readRevision: string | null;
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             coverageReasons: string[];
             sourceSequence: string | null;
             stale: boolean;
@@ -2922,7 +2998,7 @@ export interface components {
         ManagedDiagnosticDecimalCounter: string;
         ManagedDiagnosticMcpServer: {
             serverId: string;
-            serverRevision: number;
+            serverRevision: components["schemas"]["SafeNonNegInt"];
             /** @enum {string} */
             origin: "base" | "extension" | "independent";
             extensionId: string | null;
@@ -2931,10 +3007,10 @@ export interface components {
             selectionState: "enabled" | "disabled" | "removed" | "unknown";
             /** @constant */
             liveState: "unknown";
-            catalogRevision: number | null;
-            catalogServerRevision: number | null;
-            attemptRevision: number | null;
-            attemptServerRevision: number | null;
+            catalogRevision: components["schemas"]["SafeNonNegInt"] | null;
+            catalogServerRevision: components["schemas"]["SafeNonNegInt"] | null;
+            attemptRevision: components["schemas"]["SafeNonNegInt"] | null;
+            attemptServerRevision: components["schemas"]["SafeNonNegInt"] | null;
             /** @description Last persisted configuration attempt state, distinct from physical execution evidence. */
             lastAttemptState: string | null;
             lastExecutionState: string | null;
@@ -2980,14 +3056,13 @@ export interface components {
             schemaVersion: 1;
             sessionId: string;
             readRevision: string | null;
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             coverageReasons: string[];
             /** @enum {string} */
             configCoverage: "complete" | "partial";
             /** @enum {string} */
             historyCoverage: "complete" | "partial";
-            activeConfigRevision: number | null;
+            activeConfigRevision: components["schemas"]["SafeNonNegInt"] | null;
             activeOperationPhase: string | null;
             outputTruncated: boolean;
             skills: components["schemas"]["ManagedDiagnosticSkill"][];
@@ -3016,8 +3091,7 @@ export interface components {
             schemaVersion: 1;
             sessionId: string;
             readRevision: string | null;
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             coverageReasons: string[];
             sourceSequence: string | null;
             rollup?: components["schemas"]["ManagedDiagnosticStatsRollup"];
@@ -3028,8 +3102,7 @@ export interface components {
         ManagedDiagnosticStatsRollup: {
             /** @constant */
             scope: "subtree";
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             coverageReasons: string[];
             statistics: components["schemas"]["ManagedModelStatisticsSnapshot"] | null;
             sources: components["schemas"]["ManagedDiagnosticAgentSource"][];
@@ -3038,11 +3111,11 @@ export interface components {
             truncated: boolean;
         };
         ManagedDiagnosticTokenCounters: {
-            prompt: number;
-            candidates: number;
-            total: number;
-            cached: number;
-            thoughts: number;
+            prompt: components["schemas"]["SafeNonNegInt"];
+            candidates: components["schemas"]["SafeNonNegInt"];
+            total: components["schemas"]["SafeNonNegInt"];
+            cached: components["schemas"]["SafeNonNegInt"];
+            thoughts: components["schemas"]["SafeNonNegInt"];
         };
         ManagedDiagnosticToolRollup: {
             key: string;
@@ -3066,8 +3139,7 @@ export interface components {
             /** @constant */
             schemaVersion: 1;
             sessionId: string;
-            /** @enum {string} */
-            availability: "available" | "partial" | "not_recorded" | "unsupported";
+            availability: components["schemas"]["DiagnosticSectionStatus"];
             items: components["schemas"]["ManagedDiagnosticTurnTimingItem"][];
             hasMore: boolean;
             nextCursor: string | null;
@@ -3079,24 +3151,19 @@ export interface components {
             state: "preparing" | "prepared" | "committed" | "active" | "recovery_required" | "failed";
             /** @enum {string} */
             mode: "apply" | "recoverPrevious";
-            revision: number;
+            revision: components["schemas"]["SafeNonNegInt"];
             error?: {
                 code: string;
             };
         };
         ManagedExtensionApplySelection: {
-            expectedConfigRevision: number;
+            expectedConfigRevision: components["schemas"]["SafeNonNegInt"];
             extensions: components["schemas"]["ManagedExtensionPackagePin"][];
         };
         ManagedExtensionImportMetadata: {
             /** @enum {string} */
             sourceKind: "skill" | "extension" | "mcp";
-            target: {
-                /** @enum {string} */
-                platform: "linux" | "darwin";
-                /** @enum {string} */
-                arch: "x64" | "arm64" | "any";
-            };
+            target: components["schemas"]["ExtensionTargetPlatform"];
             sourceDigest: string;
             /** @enum {integer} */
             compilerVersion: 1;
@@ -3105,7 +3172,7 @@ export interface components {
         ManagedExtensionManagementSnapshot: {
             sessionId: string;
             supported: boolean;
-            revision: number;
+            revision: components["schemas"]["SafeNonNegInt"];
             extensions: components["schemas"]["ManagedExtensionPackagePin"][];
             requestedExtensions: components["schemas"]["ManagedExtensionPackagePin"][];
             degradedComponents?: {
@@ -3232,7 +3299,7 @@ export interface components {
             /** @enum {string} */
             action: "add" | "edit" | "remove" | "enable" | "disable" | "reload" | "restart";
             serverId: string;
-            revision: number;
+            revision: components["schemas"]["SafePosInt"];
             /** @enum {string} */
             state: "pending" | "settled" | "failed" | "recovery_required";
             error?: {
@@ -3241,14 +3308,14 @@ export interface components {
         };
         ManagedMcpManagementServer: {
             serverId: string;
-            serverRevision: number;
+            serverRevision: components["schemas"]["SafePosInt"];
             definitionDigest: string;
             /** @enum {string} */
             state: "enabled" | "disabled" | "removed";
         };
         ManagedMcpManagementSnapshot: {
             sessionId: string;
-            revision: number;
+            revision: components["schemas"]["SafeNonNegInt"];
             supported: boolean;
             availableServers: components["schemas"]["ManagedMcpPublishedServer"][];
             /** @description The selected MCP server snapshot, including retained removed entries. Only non-removed entries count toward the 32-server live capacity, and the retained snapshot is capped at 96 total entries. */
@@ -3257,14 +3324,14 @@ export interface components {
         };
         ManagedMcpPublishedServer: {
             serverId: string;
-            serverRevision: number;
+            serverRevision: components["schemas"]["SafePosInt"];
             definitionDigest: string;
             /** @enum {string} */
             transport: "stdio" | "streamable-http" | "sse";
         };
         ManagedMcpServerPin: {
             serverId: string;
-            serverRevision: number;
+            serverRevision: components["schemas"]["SafePosInt"];
             definitionDigest: string;
         };
         ManagedModelHealthLastError: {
@@ -3334,33 +3401,33 @@ export interface components {
         };
         ManagedModelStatisticsBucket: {
             requests: {
-                total: number;
-                success: number;
-                error: number;
-                cancelled: number;
-                interrupted: number;
+                total: components["schemas"]["SafeNonNegInt"];
+                success: components["schemas"]["SafeNonNegInt"];
+                error: components["schemas"]["SafeNonNegInt"];
+                cancelled: components["schemas"]["SafeNonNegInt"];
+                interrupted: components["schemas"]["SafeNonNegInt"];
             };
             tokens: {
-                prompt: number;
-                candidates: number;
-                total: number;
-                cached: number;
-                thoughts: number;
+                prompt: components["schemas"]["SafeNonNegInt"];
+                candidates: components["schemas"]["SafeNonNegInt"];
+                total: components["schemas"]["SafeNonNegInt"];
+                cached: components["schemas"]["SafeNonNegInt"];
+                thoughts: components["schemas"]["SafeNonNegInt"];
             };
             usageKnown: {
-                prompt: number;
-                candidates: number;
-                total: number;
-                cached: number;
-                thoughts: number;
+                prompt: components["schemas"]["SafeNonNegInt"];
+                candidates: components["schemas"]["SafeNonNegInt"];
+                total: components["schemas"]["SafeNonNegInt"];
+                cached: components["schemas"]["SafeNonNegInt"];
+                thoughts: components["schemas"]["SafeNonNegInt"];
             };
-            latencyMs: number;
+            latencyMs: components["schemas"]["SafeNonNegInt"];
             timing: {
-                ttftCount: number;
-                totalTtftMs: number;
-                generationCount: number;
-                totalGenerationMs: number;
-                throughputOutputTokens: number;
+                ttftCount: components["schemas"]["SafeNonNegInt"];
+                totalTtftMs: components["schemas"]["SafeNonNegInt"];
+                generationCount: components["schemas"]["SafeNonNegInt"];
+                totalGenerationMs: components["schemas"]["SafeNonNegInt"];
+                throughputOutputTokens: components["schemas"]["SafeNonNegInt"];
                 /** @description Present on statistics.version = 2. Sum of generationMs across calls that recorded both ttftMs and generationMs. */
                 totalTimedGenerationMs?: number;
                 /** @description Present on statistics.version = 2. Sum of billable output tokens across calls contributing to effective output speed. */
@@ -3369,18 +3436,18 @@ export interface components {
                 totalOutputSpeedDurationMs?: number;
             };
             failures: {
-                http: number;
-                transport: number;
-                timeout: number;
-                other: number;
+                http: components["schemas"]["SafeNonNegInt"];
+                transport: components["schemas"]["SafeNonNegInt"];
+                timeout: components["schemas"]["SafeNonNegInt"];
+                other: components["schemas"]["SafeNonNegInt"];
             };
-            backoffRetries: number;
+            backoffRetries: components["schemas"]["SafeNonNegInt"];
         };
         ManagedModelStatisticsSnapshot: {
             /** @enum {integer} */
             version: 1 | 2;
-            snapshotRevision: number;
-            observedAt: number;
+            snapshotRevision: components["schemas"]["SafeNonNegInt"];
+            observedAt: components["schemas"]["SafeNonNegInt"];
             coverage: {
                 gaps: string[];
             };
@@ -3402,16 +3469,16 @@ export interface components {
                 /** @enum {string} */
                 source: "main" | "hook" | "compression";
                 modelKey: string;
-                at: number;
+                at: components["schemas"]["SafeNonNegInt"];
                 /** @enum {string} */
                 outcome: "success" | "error" | "cancelled" | "interrupted";
-                durationMs: number;
-                ttftMs: number | null;
-                generationMs: number | null;
-                outputTokens: number | null;
+                durationMs: components["schemas"]["SafeNonNegInt"];
+                ttftMs: components["schemas"]["SafeNonNegInt"] | null;
+                generationMs: components["schemas"]["SafeNonNegInt"] | null;
+                outputTokens: components["schemas"]["SafeNonNegInt"] | null;
                 failureKind: ("http" | "transport" | "timeout" | "other") | null;
                 statusCode: number | null;
-                backoffRetryOrdinal: number;
+                backoffRetryOrdinal: components["schemas"]["SafeNonNegInt"];
             }[];
             /** @description True when the model-name breakdown is incomplete. In a persisted self snapshot this means every model name was folded into overflow (models is empty). In a subtree rollup it also covers names dropped by the 16-key merge limit or by a descendant's own omission, even when named models survive; see the model_breakdown_truncated coverage reason. Totals remain exact either way. */
             modelBreakdownOmitted: boolean;
@@ -3452,12 +3519,7 @@ export interface components {
             preparationId: string;
             sourceDigest: string;
             byteLength: number;
-            target: {
-                /** @enum {string} */
-                platform: "linux" | "darwin";
-                /** @enum {string} */
-                arch: "x64" | "arm64" | "any";
-            };
+            target: components["schemas"]["ExtensionTargetPlatform"];
             inspection: components["schemas"]["ManagedExtensionPackageInspection"];
         };
         ManagedStatusChannelRetryRequest: {
@@ -4429,8 +4491,7 @@ export interface components {
             sessionId: string;
             /** @enum {string} */
             approvalMode: "default" | "auto" | "auto-edit" | "yolo";
-            /** Format: int64 */
-            approvalRevision: number;
+            approvalRevision: components["schemas"]["SafeNonNegInt64"];
             replayed: boolean;
             /** @description Persisted public Plan overlay, independent of execution permission. Omission on a change preserves the selected state. */
             planMode?: boolean;
@@ -4462,8 +4523,7 @@ export interface components {
         };
         WebShellChangeApprovalRequest: {
             sessionId: string;
-            /** Format: int64 */
-            expectedRevision: number;
+            expectedRevision: components["schemas"]["SafeNonNegInt64"];
             idempotencyKey: string;
             requestId?: string;
             /** @enum {string} */
@@ -4481,8 +4541,7 @@ export interface components {
              * @enum {string|null}
              */
             reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max" | null;
-            /** Format: int64 */
-            expectedRevision: number;
+            expectedRevision: components["schemas"]["SafeNonNegInt64"];
             idempotencyKey: string;
             requestId?: string;
         };
@@ -4643,8 +4702,7 @@ export interface components {
             type: "context_compression";
             /** @enum {string} */
             status: "pending" | "running" | "recovery_blocked" | "completed" | "failed";
-            /** Format: int64 */
-            expectedCompactionRevision: number;
+            expectedCompactionRevision: components["schemas"]["SafeNonNegInt64"];
             /** Format: int64 */
             compactionRevision?: number | null;
             /** @enum {string|null} */
@@ -4657,8 +4715,7 @@ export interface components {
             requestId?: string;
             sessionId: string;
             idempotencyKey: string;
-            /** Format: int64 */
-            expectedCompactionRevision: number;
+            expectedCompactionRevision: components["schemas"]["SafeNonNegInt64"];
         };
         WebShellCreateRequest: {
             /** @description Trace correlation only. */
@@ -4987,6 +5044,10 @@ export interface components {
             archiveState?: "unarchived" | "archived" | "all";
             /** @description Case-insensitive literal title substring, with surrounding whitespace stripped. Empty means no title filter; %, _ and backslash are literal. Applied before pagination. Cursors are bound to the stripped query and archiveState; listing is not a snapshot across title or archive changes. */
             titleQuery?: string | null;
+            workspaceId?: string;
+            /** @enum {string} */
+            view?: "organized";
+            group?: string;
         };
         WebShellMcpManagementOperationQuery: {
             sessionId: string;
@@ -5054,8 +5115,7 @@ export interface components {
         };
         WebShellModelSelection: {
             modelId?: string;
-            /** Format: int64 */
-            revision: number;
+            revision: components["schemas"]["SafeNonNegInt64"];
             /**
              * @description Optional selected reasoning effort for later Turns. Omitted when using model/provider defaults. "none" means that thinking is turned off.
              * @enum {string}
@@ -5283,12 +5343,7 @@ export interface components {
             preparationId: string;
             sourceDigest: string;
             byteLength: number;
-            target: {
-                /** @enum {string} */
-                platform: "linux" | "darwin";
-                /** @enum {string} */
-                arch: "x64" | "arm64" | "any";
-            };
+            target: components["schemas"]["ExtensionTargetPlatform"];
             extensionId?: string;
         };
         WebShellRuntimeSkillQuery: {
@@ -5301,12 +5356,7 @@ export interface components {
             owner: components["schemas"]["ManagedRuntimeSkillOwner"];
             path: string;
             digest: string;
-            target: {
-                /** @enum {string} */
-                platform: "linux" | "darwin";
-                /** @enum {string} */
-                arch: "x64" | "arm64" | "any";
-            };
+            target: components["schemas"]["ExtensionTargetPlatform"];
         };
         WebShellSession: {
             /** Format: uuid */
@@ -5333,8 +5383,7 @@ export interface components {
             approvalMode?: "default" | "auto" | "auto-edit" | "yolo";
             modelContext?: components["schemas"]["WebShellModelContext"];
             modelSelection?: components["schemas"]["WebShellModelSelection"];
-            /** Format: int64 */
-            approvalRevision?: number;
+            approvalRevision?: components["schemas"]["SafeNonNegInt64"];
             /**
              * @description Immutable creation-time policy, used to confirm creation replay.
              * @enum {string}
@@ -5368,14 +5417,20 @@ export interface components {
             hasRunningBackgroundTasks?: boolean;
             /** @description Visible public child Sessions this actor may open. Absent when zero. */
             childSessionCount?: number;
+            isPinned?: boolean;
+            /** Format: date-time */
+            pinnedAt?: string;
+            groupId?: string | null;
+            color?: components["schemas"]["SessionOrgColor"];
+            /** Format: date-time */
+            organizationUpdatedAt?: string;
         };
         WebShellSessionApproval: {
             /** @description Execution approval can change during a Turn when true. Missing means idle-only; Plan changes remain idle-only. */
             liveSupported?: boolean;
             /** @enum {string} */
             approvalMode: "default" | "auto" | "auto-edit" | "yolo";
-            /** Format: int64 */
-            approvalRevision: number;
+            approvalRevision: components["schemas"]["SafeNonNegInt64"];
             availableApprovalModes: ("default" | "auto" | "auto-edit" | "yolo")[];
             supported: boolean;
             /** @description Persisted public Plan overlay, independent of execution permission. Omission on a change preserves the selected state. */
@@ -5474,6 +5529,7 @@ export interface components {
             clientFiles?: boolean;
             /** @description Present and true only when process-local session component timing diagnostics are enabled on this deployment and the Session is visible with task diagnostics. Omitted when disabled. */
             componentTimings?: boolean;
+            sessionOrganization?: boolean;
         };
         WebShellSessionComponentTimings: {
             /** @constant */
@@ -6376,8 +6432,8 @@ export interface components {
             data: {
                 /** @enum {integer} */
                 v: 1;
-                baseCommit: string;
-                head: string;
+                baseCommit: components["schemas"]["HexDigest"];
+                head: components["schemas"]["HexDigest"];
                 snapshot: string;
                 files: {
                     path: string;
@@ -6401,7 +6457,7 @@ export interface components {
                 /** @enum {integer} */
                 v: 1;
                 target: string;
-                head: string;
+                head: components["schemas"]["HexDigest"];
                 previewId: string;
                 files: {
                     path: string;
@@ -6419,16 +6475,16 @@ export interface components {
                 /** @enum {integer} */
                 v: 1;
                 target: string;
-                head: string;
+                head: components["schemas"]["HexDigest"];
                 refsVersion: string;
                 branches: {
                     name: string;
-                    oid: string;
+                    oid: components["schemas"]["HexDigest"];
                     current: boolean;
                     occupied: boolean;
                     upstream?: string;
-                    ahead?: number;
-                    behind?: number;
+                    ahead?: components["schemas"]["SafeNonNegInt"];
+                    behind?: components["schemas"]["SafeNonNegInt"];
                 }[];
                 remotes: {
                     name: string;
@@ -6446,7 +6502,7 @@ export interface components {
             operation: "stage" | "unstage";
             requestId: string;
             target: string;
-            expectedHead: string;
+            expectedHead: components["schemas"]["HexDigest"];
             previewId: string;
             files: {
                 /** @description Length is in Unicode code points (maxLength counts code points, not UTF-16 code units). The server fails closed with 400 invalid_request on non-canonical or reserved path segments, backslashes, drive prefixes, or control, bidi or U+FFFD characters. */
@@ -6459,7 +6515,7 @@ export interface components {
             operation: "stage" | "unstage";
             requestId: string;
             target: string;
-            expectedHead: string;
+            expectedHead: components["schemas"]["HexDigest"];
             previewId: string;
             files: {
                 /** @description Length is in Unicode code points (maxLength counts code points, not UTF-16 code units). The server fails closed with 400 invalid_request on non-canonical or reserved path segments, backslashes, drive prefixes, or control, bidi or U+FFFD characters. */
@@ -6474,7 +6530,7 @@ export interface components {
             operation: "commit";
             requestId: string;
             target: string;
-            expectedHead: string;
+            expectedHead: components["schemas"]["HexDigest"];
             previewId: string;
             identity: components["schemas"]["WebShellWorkspaceGitIdentity"];
             /** @description Length is in Unicode code points (maxLength counts code points, not UTF-16 code units). The server fails closed with 400 invalid_request if the message contains only whitespace or U+FEFF characters. */
@@ -6485,7 +6541,7 @@ export interface components {
             operation: "commit";
             requestId: string;
             target: string;
-            expectedHead: string;
+            expectedHead: components["schemas"]["HexDigest"];
             previewId: string;
             identity: components["schemas"]["WebShellWorkspaceGitIdentity"];
             /** @description Length is in Unicode code points (maxLength counts code points, not UTF-16 code units). The server fails closed with 400 invalid_request if the message contains only whitespace or U+FEFF characters. */
@@ -6498,7 +6554,7 @@ export interface components {
             operation: "createBranch" | "switchBranch";
             requestId: string;
             target: string;
-            expectedHead: string;
+            expectedHead: components["schemas"]["HexDigest"];
             refsVersion: string;
             name: string;
             sessionId: string;
@@ -6507,7 +6563,7 @@ export interface components {
             operation: "createBranch" | "switchBranch";
             requestId: string;
             target: string;
-            expectedHead: string;
+            expectedHead: components["schemas"]["HexDigest"];
             refsVersion: string;
             name: string;
             workspaceId: string;
@@ -6518,7 +6574,7 @@ export interface components {
             operation: "removeRemote";
             requestId: string;
             target: string;
-            expectedHead: string;
+            expectedHead: components["schemas"]["HexDigest"];
             refsVersion: string;
             name: string;
             sessionId: string;
@@ -6527,7 +6583,7 @@ export interface components {
             operation: "removeRemote";
             requestId: string;
             target: string;
-            expectedHead: string;
+            expectedHead: components["schemas"]["HexDigest"];
             refsVersion: string;
             name: string;
             workspaceId: string;
@@ -6538,7 +6594,7 @@ export interface components {
             operation: "addRemote" | "setRemote";
             requestId: string;
             target: string;
-            expectedHead: string;
+            expectedHead: components["schemas"]["HexDigest"];
             refsVersion: string;
             name: string;
             url: string;
@@ -6548,7 +6604,7 @@ export interface components {
             operation: "addRemote" | "setRemote";
             requestId: string;
             target: string;
-            expectedHead: string;
+            expectedHead: components["schemas"]["HexDigest"];
             refsVersion: string;
             name: string;
             url: string;
@@ -6562,7 +6618,7 @@ export interface components {
             data: {
                 /** @enum {integer} */
                 v: 1;
-                head: string;
+                head: components["schemas"]["HexDigest"];
             };
         };
         WebShellWorkspaceGitCloneRequest: {
@@ -6669,6 +6725,67 @@ export interface components {
         WebShellWorkspaceOperationRequest: {
             operationId: string;
         };
+        SessionGroup: {
+            id: string;
+            name: string;
+            color: string;
+            /** Format: int64 */
+            order: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SessionGroupCatalog: {
+            groups: components["schemas"]["SessionGroup"][];
+            colorOptions: ("red" | "orange" | "yellow" | "green" | "blue" | "purple")[];
+        };
+        SessionGroupSingle: {
+            group: components["schemas"]["SessionGroup"];
+        };
+        SessionGroupDelete: {
+            deleted: boolean;
+        };
+        SessionOrganization: {
+            sessionId: string;
+            groupId: string | null;
+            color: components["schemas"]["SessionOrgColor"];
+            isPinned: boolean;
+            /** Format: date-time */
+            pinnedAt?: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        WebShellSessionOrganizationUpdateRequest: {
+            sessionId: string;
+            isPinned?: boolean;
+            groupId?: string | null;
+            color?: components["schemas"]["SessionOrgColor"];
+            requestId?: string;
+        };
+        WebShellSessionGroupQueryRequest: {
+            workspaceId: string;
+        };
+        WebShellSessionGroupCreateRequest: {
+            workspaceId: string;
+            name: string;
+            color: string;
+            requestId?: string;
+        };
+        WebShellSessionGroupUpdateRequest: {
+            workspaceId: string;
+            groupId: string;
+            name?: string;
+            color?: string;
+            /** Format: int64 */
+            order?: number;
+            requestId?: string;
+        };
+        WebShellSessionGroupDeleteRequest: {
+            workspaceId: string;
+            groupId: string;
+            requestId?: string;
+        };
         WebShellWorkspaceOrder: {
             workspaceIds: string[];
         };
@@ -6717,6 +6834,7 @@ export interface components {
                 workspaceArtifactLibrary?: boolean;
                 /** @description Supports per-actor Managed Workspace sidebar presentation order query and update endpoints. Missing or false means unsupported. */
                 workspaceOrder?: boolean;
+                sessionOrganization?: boolean;
             };
             /** @description Same authorized explicit default as default_workspace, including when outside this page; null if absent or not creatable. A non-null default is active and has canCreateSession=true. */
             defaultWorkspace: (components["schemas"]["WebShellWorkspace"] & {
@@ -6843,6 +6961,22 @@ export interface components {
             diagnostics?: {
                 [key: string]: unknown;
             }[];
+        };
+        /** @enum {string|null} */
+        SessionOrgColor: "red" | "orange" | "yellow" | "green" | "blue" | "purple" | null;
+        SafeNonNegInt: number;
+        /** Format: int64 */
+        SafeNonNegInt64: number;
+        SafePosInt: number;
+        DecimalString: string;
+        HexDigest: string;
+        /** @enum {string} */
+        DiagnosticSectionStatus: "available" | "partial" | "not_recorded" | "unsupported";
+        ExtensionTargetPlatform: {
+            /** @enum {string} */
+            platform: "linux" | "darwin";
+            /** @enum {string} */
+            arch: "x64" | "arm64" | "any";
         };
     };
     responses: {
@@ -7354,10 +7488,51 @@ export interface components {
                 "application/json": components["schemas"]["WebShellSessionImportUploadPlan"];
             };
         };
+        /** @description Session organization state. */
+        SessionOrgRes: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["SessionOrganization"];
+            };
+        };
+        /** @description Workspace session group catalog. */
+        SessionGroupCatalogRes: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["SessionGroupCatalog"];
+            };
+        };
+        /** @description Session group. */
+        SessionGroupRes: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["SessionGroupSingle"];
+            };
+        };
+        /** @description Session group deletion outcome. */
+        SessionGroupDeleteRes: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["SessionGroupDelete"];
+            };
+        };
     };
     parameters: {
         IdempotencyKey: string;
         SessionId: string;
+        PackageDigest: string;
     };
     requestBodies: never;
     headers: {
@@ -7365,6 +7540,7 @@ export interface components {
         IdempotentReplay: boolean;
         /** @description Trace-only correlation identifier; never an idempotency key. */
         RequestId: string;
+        NoStore: "no-store";
     };
     pathItems: never;
 }
@@ -7901,7 +8077,7 @@ export interface operations {
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
-                    "Cache-Control"?: "no-store";
+                    "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9083,6 +9259,27 @@ export interface operations {
             413: components["responses"]["PayloadTooLarge"];
         };
     };
+    webShellUpdateSessionOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebShellSessionOrganizationUpdateRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["SessionOrgRes"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     webShellRenameSession: {
         parameters: {
             query?: never;
@@ -9992,7 +10189,7 @@ export interface operations {
             query: {
                 workspaceId: string;
                 extensionId?: string;
-                packageDigest: string;
+                packageDigest: components["parameters"]["PackageDigest"];
                 manifest: string;
             };
             header: {
@@ -10098,7 +10295,7 @@ export interface operations {
             /** @description Authorized workspace artifact metadata page. */
             200: {
                 headers: {
-                    "Cache-Control"?: "no-store";
+                    "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10138,7 +10335,7 @@ export interface operations {
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
-                    "Cache-Control"?: "no-store";
+                    "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10838,7 +11035,7 @@ export interface operations {
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
-                    "Cache-Control"?: "no-store";
+                    "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10868,7 +11065,7 @@ export interface operations {
             /** @description Normalized actor-scoped Managed Workspace presentation order. */
             200: {
                 headers: {
-                    "Cache-Control"?: "no-store";
+                    "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10897,7 +11094,7 @@ export interface operations {
             /** @description Persisted normalized actor-scoped Managed Workspace presentation order. */
             200: {
                 headers: {
-                    "Cache-Control"?: "no-store";
+                    "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -10910,6 +11107,88 @@ export interface operations {
             /** @description workspace_order_conflict when a concurrent removal of this actor's saved order raced the write so the retry could not persist it; nothing is persisted and the request can be retried. Concurrent saves do not conflict: the last completed save wins and returns 200. */
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+        };
+    };
+    webShellListWorkspaceSessionGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebShellSessionGroupQueryRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["SessionGroupCatalogRes"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    webShellCreateWorkspaceSessionGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebShellSessionGroupCreateRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["SessionGroupRes"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    webShellUpdateWorkspaceSessionGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebShellSessionGroupUpdateRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["SessionGroupRes"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    webShellDeleteWorkspaceSessionGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebShellSessionGroupDeleteRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["SessionGroupDeleteRes"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     webShellQueryWorkspaces: {
@@ -10958,7 +11237,7 @@ export interface operations {
             202: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
-                    "Cache-Control"?: "no-store";
+                    "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content: {

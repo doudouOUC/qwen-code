@@ -149,7 +149,7 @@ class WakeRecoveryScalingTest {
 
         schema.freshManagedSchema(source).migrate(Flyway.configure().dataSource(source)
                 .locations(ManagedSchema.FLYWAY_LOCATION).load());
-        assertThat(ManagedSchema.schemaVersion(source)).isEqualTo(33);
+        assertThat(ManagedSchema.schemaVersion(source)).isEqualTo(34);
         assertThatCode(() -> ManagedSchema.validate(source, before, tables)).doesNotThrowAnyException();
 
         for (String terminal : List.of("closed-s", "archived-s", "deleted-s", "retired-s")) {

@@ -1925,6 +1925,7 @@ public class SurfaceAdmissionAcceptanceTest {
                 : pendingAction);
         variables.put("workspaceId", entry.ruleClass() == RuleClass.WORKSPACE_ARTIFACT
                 ? ARTIFACT_WORKSPACE : "ws");
+        variables.put("groupId", "group-probe");
         variables.put("worktreeId", "worktree-probe");
         variables.put("extensionId", "ext_11111111-1111-4111-8111-111111111111");
         variables.put("packageRevision", "1");
@@ -2156,6 +2157,19 @@ public class SurfaceAdmissionAcceptanceTest {
                     publicSurface ? "{}" : "{\"importId\":\"imp_0000000000000000\"}";
             case MEMORY_STORE_CREATE, MEMORY_STORE_LIST, WORKSPACE_ORDER_GET -> "{}";
             case WORKSPACE_ORDER_SET -> "{\"workspaceIds\":[]}";
+            case SESSION_ORGANIZATION_UPDATE -> publicSurface
+                    ? "{\"isPinned\":true}"
+                    : "{\"sessionId\":\"" + session + "\",\"isPinned\":true}";
+            case WORKSPACE_SESSION_GROUP_LIST -> publicSurface ? "" : "{\"workspaceId\":\"ws\"}";
+            case WORKSPACE_SESSION_GROUP_CREATE -> publicSurface
+                    ? "{\"name\":\"Probe\",\"color\":\"blue\"}"
+                    : "{\"workspaceId\":\"ws\",\"name\":\"Probe\",\"color\":\"blue\"}";
+            case WORKSPACE_SESSION_GROUP_UPDATE -> publicSurface
+                    ? "{\"name\":\"Probe Updated\"}"
+                    : "{\"workspaceId\":\"ws\",\"groupId\":\"group-probe\",\"name\":\"Probe Updated\"}";
+            case WORKSPACE_SESSION_GROUP_DELETE -> publicSurface
+                    ? ""
+                    : "{\"workspaceId\":\"ws\",\"groupId\":\"group-probe\"}";
             case WORKSPACE_INSTRUCTIONS_SET, USER_INSTRUCTIONS_SET, DEFAULT_USER_INSTRUCTIONS_SET ->
                     "{\"text\":\"probe\"}";
             case WORKSPACE_INSTRUCTIONS_SYNC -> "{\"instructionFiles\":[]}";

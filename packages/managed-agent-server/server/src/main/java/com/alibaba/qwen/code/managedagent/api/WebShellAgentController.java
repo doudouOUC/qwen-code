@@ -141,7 +141,8 @@ public class WebShellAgentController {
             @RequestBody WebShellListRequest request) {
         var page = service.listWebShellSessions(tenant.tenantId(),
                 tenant.actorId(), request.cursor(), request.limit() == null ? 20
-                        : request.limit(), request.archiveState(), request.titleQuery());
+                        : request.limit(), request.archiveState(), request.titleQuery(),
+                request.workspaceId(), request.view(), request.group());
         return actions.withAttention(tenant.tenantId(), tenant.actorId(), page);
     }
 
