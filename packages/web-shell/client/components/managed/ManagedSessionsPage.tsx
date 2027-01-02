@@ -152,6 +152,7 @@ import {
   type ManagedSidebarWorkspaceOrder,
 } from './managed-sidebar-bridge';
 import { ListLoadMore } from '../../sidebar-core/AsyncListFeedback';
+import { useManagedActionQueue } from './use-managed-action-queue';
 import { ManagedWorkspaceNavigation } from './ManagedWorkspaceNavigation';
 import { useManagedGitCatalog } from './managed-git-session';
 import {
@@ -3123,6 +3124,23 @@ function ManagedSessionsContent({
       })),
     [lifecycleSummaries],
   );
+  const managedActionQueue = useManagedActionQueue({
+    provider,
+    clientId,
+    home,
+    standaloneVisible:
+      archiveState === 'unarchived' &&
+      !(!gateway && Boolean(titleQuery?.trim())),
+    sidebarHostFilters,
+    loadedSessions: unfilteredSessions,
+    refreshKey: listRevision,
+    workspaces: gitWorkspaces,
+    activeSessionId: sessionId,
+    activeSummary: summary,
+    activeNavigation: navigationActive,
+    approvals,
+    onSelectSession: openSession,
+  });
   const {
     navigationSessions,
     workspaceLabelMap,
@@ -3154,6 +3172,7 @@ function ManagedSessionsContent({
     activeSessionTitle: summary?.title,
     artifactLibraryAvailable: grouped ? canOpenLibrary : false,
     sessionTitles: sidebarSessionTitles,
+    actionQueue: managedActionQueue.snapshot,
   });
   const sessionDetails = useManagedSessionDetails({
     provider,
@@ -3210,110 +3229,8 @@ function ManagedSessionsContent({
   const catalogSessions = grouped
     ? unfilteredSessions.filter(inArchiveState)
     : [];
-  const navigation = (
-    <nav
-      ref={sessionsNavRef}
-      data-managed-sessions-nav
-      tabIndex={-1}
-      aria-label={t('managed.sessions')}
-      className={`flex min-h-0 flex-col gap-1 overflow-y-auto ${home || gateway ? '' : 'max-h-48 md:max-h-none'}`}
-    >
-      {!hostInteractive && error && (
-        <p
-          role="alert"
-          className="whitespace-pre-line text-sm text-destructive"
-        >
-          {submitMessage ?? error}
-        </p>
-      )}
-      {Object.entries(lifecycle.states).map(([id, state]) => (
-        <div
-          key={id}
-          role="status"
-          className="flex flex-wrap items-center gap-2 text-sm"
-        >
-          <span>
-            {lifecycleSummaries.find((session) => session.sessionId === id)
-              ?.title || id}
-            : {t(`managed.lifecycle.${state.status}`)}
-          </span>
-          {state.action === 'close_archive' &&
-            state.kind === 'archive' &&
-            ['failed', 'unconfirmed'].includes(state.status) && (
-              <span>{t('managed.lifecycle.archiveIncomplete')}</span>
-            )}
-          {state.code && <span>{lifecycleCodeText(state.code, t)}</span>}
-          {state.code === 'turn_active' && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                if (selection.current === id) void cancel();
-                else
-                  openSession(
-                    id,
-                    lifecycleSummaries.find(
-                      (session) => session.sessionId === id,
-                    )?.workspace?.workspaceId,
-                  );
-              }}
-            >
-              {t(
-                selection.current === id
-                  ? 'managed.cancel'
-                  : 'managed.lifecycle.openTask',
-              )}
-            </Button>
-          )}
-          {state.canConfirm &&
-            !state.busy &&
-            (state.status !== 'failed' ||
-              canRetryManagedLifecycleOperation(
-                lifecycleSummaries.find((session) => session.sessionId === id),
-                state,
-              )) && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => lifecycle.confirm(id)}
-              >
-                {t(
-                  state.status === 'failed'
-                    ? 'managed.lifecycle.retry'
-                    : 'managed.lifecycle.confirm',
-                )}
-              </Button>
-            )}
-        </div>
-      ))}
-      {!home && provider.lifecycle && (
-        <div className="flex gap-1" aria-label={t('managed.historyFilter')}>
-          {(['unarchived', 'archived'] as const).map((state) => (
-            <Button
-              key={state}
-              size="sm"
-              variant={archiveState === state ? 'secondary' : 'ghost'}
-              aria-pressed={archiveState === state}
-              onClick={() => setArchiveState(state)}
-            >
-              {t(`managed.history.${state}`)}
-            </Button>
-          ))}
-        </div>
-      )}
-      {!home && !gateway && provider.titleSearch && (
-        <label className="px-2 py-1">
-          <span className="sr-only">{t('managed.titleSearch')}</span>
-          <Input
-            type="search"
-            value={titleQuery ?? ''}
-            maxLength={512}
-            placeholder={t('managed.titleSearchPlaceholder')}
-            aria-label={t('managed.titleSearch')}
-            onChange={(event) => setTitleQuery(event.target.value)}
-          />
-        </label>
-      )}
+  const listBody = (
+    <>
       {listError && (
         <div
           role="alert"
@@ -3511,6 +3428,113 @@ function ManagedSessionsContent({
           label={t('managed.more')}
         />
       )}
+    </>
+  );
+  const navigation = (
+    <nav
+      ref={sessionsNavRef}
+      data-managed-sessions-nav
+      tabIndex={-1}
+      aria-label={t('managed.sessions')}
+      className={`flex min-h-0 flex-col gap-1 overflow-y-auto ${home || gateway ? '' : 'max-h-48 md:max-h-none'}`}
+    >
+      {!hostInteractive && error && (
+        <p
+          role="alert"
+          className="whitespace-pre-line text-sm text-destructive"
+        >
+          {submitMessage ?? error}
+        </p>
+      )}
+      {Object.entries(lifecycle.states).map(([id, state]) => (
+        <div
+          key={id}
+          role="status"
+          className="flex flex-wrap items-center gap-2 text-sm"
+        >
+          <span>
+            {lifecycleSummaries.find((session) => session.sessionId === id)
+              ?.title || id}
+            : {t(`managed.lifecycle.${state.status}`)}
+          </span>
+          {state.action === 'close_archive' &&
+            state.kind === 'archive' &&
+            ['failed', 'unconfirmed'].includes(state.status) && (
+              <span>{t('managed.lifecycle.archiveIncomplete')}</span>
+            )}
+          {state.code && <span>{lifecycleCodeText(state.code, t)}</span>}
+          {state.code === 'turn_active' && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (selection.current === id) void cancel();
+                else
+                  openSession(
+                    id,
+                    lifecycleSummaries.find(
+                      (session) => session.sessionId === id,
+                    )?.workspace?.workspaceId,
+                  );
+              }}
+            >
+              {t(
+                selection.current === id
+                  ? 'managed.cancel'
+                  : 'managed.lifecycle.openTask',
+              )}
+            </Button>
+          )}
+          {state.canConfirm &&
+            !state.busy &&
+            (state.status !== 'failed' ||
+              canRetryManagedLifecycleOperation(
+                lifecycleSummaries.find((session) => session.sessionId === id),
+                state,
+              )) && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => lifecycle.confirm(id)}
+              >
+                {t(
+                  state.status === 'failed'
+                    ? 'managed.lifecycle.retry'
+                    : 'managed.lifecycle.confirm',
+                )}
+              </Button>
+            )}
+        </div>
+      ))}
+      {!home && provider.lifecycle && (
+        <div className="flex gap-1" aria-label={t('managed.historyFilter')}>
+          {(['unarchived', 'archived'] as const).map((state) => (
+            <Button
+              key={state}
+              size="sm"
+              variant={archiveState === state ? 'secondary' : 'ghost'}
+              aria-pressed={archiveState === state}
+              onClick={() => setArchiveState(state)}
+            >
+              {t(`managed.history.${state}`)}
+            </Button>
+          ))}
+        </div>
+      )}
+      {!home && !gateway && provider.titleSearch && (
+        <label className="px-2 py-1">
+          <span className="sr-only">{t('managed.titleSearch')}</span>
+          <Input
+            type="search"
+            value={titleQuery ?? ''}
+            maxLength={512}
+            placeholder={t('managed.titleSearchPlaceholder')}
+            aria-label={t('managed.titleSearch')}
+            onChange={(event) => setTitleQuery(event.target.value)}
+          />
+        </label>
+      )}
+      {managedActionQueue.wrap(listBody)}
     </nav>
   );
   const scopedNavigation = (

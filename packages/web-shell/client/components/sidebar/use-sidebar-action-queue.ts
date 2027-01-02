@@ -34,59 +34,20 @@ import {
 import {
   buildSessionActionQueue,
   type SessionActionItem,
-  type SessionActionReason,
 } from './session-action-queue';
+import { buildSessionActionQueueRows } from './session-action-queue-rows';
 import { actionSession, loadedActionEntries } from './SidebarNeedsAction';
 import {
   type SessionActionCatalogOptions,
   useSessionActionCatalog,
 } from './use-session-action-catalog';
-
-type Reason = SessionActionQueueRow['reasons'][number];
-const categories: Partial<Record<SessionActionReason, Reason>> = {
-  permission: 'manual',
-  question: 'manual',
-  continuation: 'manual',
-  needsHuman: 'manual',
-  conflict: 'conflict',
-  ci: 'ci',
-  verify: 'verification',
-  changes: 'changes',
-  threads: 'review',
-  comment: 'review',
-  turnError: 'turn',
-  fixing: 'fixing',
-  pendingCi: 'pendingCi',
-  pendingReview: 'pendingReview',
-  pendingVerify: 'pendingVerify',
-};
-const manualReasons = [
-  'permission',
-  'question',
-  'continuation',
-  'needsHuman',
-] as const;
-const priority: Reason[] = [
-  'manual',
-  'conflict',
-  'ci',
-  'verification',
-  'changes',
-  'review',
-  'turn',
-  'fixing',
-  'pendingCi',
-  'pendingReview',
-  'pendingVerify',
-];
-const states = {
-  actionable: 'todo',
-  processing: 'running',
-  waiting: 'waiting',
-} as const;
+import type { ManagedSidebarActionQueueSnapshot } from '../managed/use-managed-action-queue';
 
 export function useSidebarActionQueue({
   visible,
+  localEnabled = true,
+  view: providedView,
+  managed,
   attentionReady,
   liveStateCwds,
   daemonScope,
@@ -94,6 +55,7 @@ export function useSidebarActionQueue({
   autofix,
   currentIdentity,
   onSelect,
+  onDismissSurface,
   onStandaloneSessions,
   ...catalog
 }: Omit<
@@ -101,6 +63,9 @@ export function useSidebarActionQueue({
   'enabled' | 'scopeKey' | 'workspaces' | 'loaded'
 > & {
   visible: boolean;
+  localEnabled?: boolean;
+  view?: ReturnType<typeof useSessionActionView>;
+  managed?: ManagedSidebarActionQueueSnapshot;
   attentionReady: boolean;
   liveStateCwds: readonly string[];
   daemonScope: string;
@@ -108,28 +73,35 @@ export function useSidebarActionQueue({
   autofix: AutofixPrContextValue | null;
   currentIdentity: string | null;
   onSelect: (session: SessionActionItem['session'], current: boolean) => void;
+  onDismissSurface?: () => void;
   onStandaloneSessions?: (
     sessions: readonly DaemonSessionSummary[] | null,
   ) => void;
 }): Omit<SessionActionQueueProps, 'children'> | undefined {
   const { t } = useI18n();
-  const view = useSessionActionView(daemonScope);
+  const internalView = useSessionActionView(daemonScope);
+  const view = providedView ?? internalView;
   const [retry, setRetry] = useState(0);
   const authorized = useMemo(
     () =>
-      workspaces.filter(
-        (ws) =>
-          ws.kind !== 'live' &&
-          ws.trusted === true &&
-          isAbsolutePath(ws.cwd) &&
-          (!catalog.lockedWorkspaceCwd ||
-            ws.cwd === catalog.lockedWorkspaceCwd),
-      ),
-    [workspaces, catalog.lockedWorkspaceCwd],
+      localEnabled
+        ? workspaces.filter(
+            (ws) =>
+              ws.kind !== 'live' &&
+              ws.trusted === true &&
+              isAbsolutePath(ws.cwd) &&
+              (!catalog.lockedWorkspaceCwd ||
+                ws.cwd === catalog.lockedWorkspaceCwd),
+          )
+        : [],
+    [localEnabled, workspaces, catalog.lockedWorkspaceCwd],
   );
-  const available =
-    visible && (authorized.length > 0 || catalog.includeStandalone);
+  const includeStandalone = localEnabled && catalog.includeStandalone;
+  const hasLocal = authorized.length > 0 || includeStandalone;
+  const hasManaged = Boolean(managed);
+  const available = visible && (hasLocal || hasManaged);
   const enabled = available && view.enabled;
+  const localScanEnabled = enabled && hasLocal;
   if (!available && view.open) view.setOpen(false);
   const scopeKey = JSON.stringify([
     daemonScope,
@@ -137,28 +109,29 @@ export function useSidebarActionQueue({
   ]);
   const store = getSessionCatalogStore(catalog.client);
   const [version, setVersion] = useState(0);
-  const active = available && (attentionReady || view.enabled);
+  const active = available && hasLocal && (attentionReady || view.enabled);
   const loaded = useMemo(() => {
     void version;
-    return available && attentionReady
+    return available && hasLocal && attentionReady
       ? loadedActionEntries(
           store,
           authorized,
           liveStateCwds,
           catalog.sessions,
-          catalog.includeStandalone && !catalog.lockedWorkspaceCwd
+          includeStandalone && !catalog.lockedWorkspaceCwd
             ? catalog.standaloneSessions
             : undefined,
         )
       : [];
   }, [
     available,
+    hasLocal,
     attentionReady,
     store,
     authorized,
     liveStateCwds,
     catalog.sessions,
-    catalog.includeStandalone,
+    includeStandalone,
     catalog.lockedWorkspaceCwd,
     catalog.standaloneSessions,
     version,
@@ -169,15 +142,16 @@ export function useSidebarActionQueue({
     partial,
   } = useSessionActionCatalog({
     ...catalog,
-    loaded: enabled ? loaded : undefined,
-    enabled,
+    includeStandalone,
+    loaded: localScanEnabled ? loaded : undefined,
+    enabled: localScanEnabled,
     scopeKey,
     workspaces: authorized,
     refreshKey: (catalog.refreshKey ?? 0) + retry,
   });
-  const entries = enabled ? scanned : loaded;
+  const entries = localScanEnabled ? scanned : loaded;
   const standaloneReport = useMemo(() => {
-    if (!enabled || !catalog.includeStandalone || catalog.lockedWorkspaceCwd)
+    if (!localScanEnabled || !includeStandalone || catalog.lockedWorkspaceCwd)
       return null;
     const standaloneRows = entries
       .filter(({ workspaceCwd }) => !workspaceCwd)
@@ -185,8 +159,8 @@ export function useSidebarActionQueue({
     if (loading && standaloneRows.length === 0) return undefined;
     return standaloneRows;
   }, [
-    enabled,
-    catalog.includeStandalone,
+    localScanEnabled,
+    includeStandalone,
     catalog.lockedWorkspaceCwd,
     entries,
     loading,
@@ -277,55 +251,16 @@ export function useSidebarActionQueue({
       },
     );
     // The catalog provides one summary object per (owner, sessionId).
-    const groups = new Map<SessionActionItem['session'], SessionActionItem[]>();
-    for (const item of items) {
-      const group = groups.get(item.session);
-      if (group) group.push(item);
-      else groups.set(item.session, [item]);
-    }
-    for (const [session, group] of groups) {
-      const { workspaceCwd, sessionId } = session;
-      const state = group.some((item) => item.state === 'actionable')
-        ? 'actionable'
-        : group.some((item) => item.state === 'processing')
-          ? 'processing'
-          : 'waiting';
-      const matching = group.filter((item) => item.state === state);
-      const reasons = priority.filter((reason) =>
-        matching.some((item) =>
-          item.reasons.some((key) => categories[key] === reason),
-        ),
-      );
-      result.set(
-        {
-          sessionId,
-          workspaceCwd,
-          workspaceLabel:
-            labels.get(workspaceCwd) ?? t('sidebar.noWorkspaceSessions'),
-          title: session.displayName?.trim() || t('sidebar.untitledSession'),
-          state: states[state],
-          reasons,
-          manualReasons: reasons.includes('manual')
-            ? manualReasons.filter((key) =>
-                matching.some((item) => item.reasons.includes(key)),
-              )
-            : undefined,
-          primaryPriority: reasons[0]
-            ? priority.indexOf(reasons[0])
-            : priority.length,
-          pullRequests: matching.flatMap(({ prKey }) =>
-            prKey ? [prKey.replace(/^github\.com\//, '')] : [],
-          ),
-          current:
-            currentIdentity ===
-            (workspaceCwd
-              ? `${workspaceCwd}\0${sessionId}`
-              : JSON.stringify(['standalone', sessionId])),
-        },
-        session,
-      );
-    }
-    return result;
+    return buildSessionActionQueueRows(items, {
+      getWorkspaceLabel: ({ workspaceCwd }) =>
+        labels.get(workspaceCwd) ?? t('sidebar.noWorkspaceSessions'),
+      untitledLabel: t('sidebar.untitledSession'),
+      isCurrent: ({ workspaceCwd, sessionId }) =>
+        currentIdentity ===
+        (workspaceCwd
+          ? `${workspaceCwd}\0${sessionId}`
+          : JSON.stringify(['standalone', sessionId])),
+    });
   }, [
     active,
     attentionReady,
@@ -339,10 +274,9 @@ export function useSidebarActionQueue({
     version,
   ]);
   if (!available) return undefined;
-  return {
-    view,
-    rows: [...rows.keys()],
-    coverage: !enabled
+  const localCoverage: SessionActionQueueProps['coverage'] = !hasLocal
+    ? 'complete'
+    : !enabled
       ? 'partial'
       : loading
         ? 'loading'
@@ -352,11 +286,49 @@ export function useSidebarActionQueue({
             : 'error'
           : attentionReady
             ? 'complete'
-            : 'partial',
-    onRetry: () => setRetry((value) => value + 1),
+            : 'partial';
+  const managedCoverage: SessionActionQueueProps['coverage'] = !managed
+    ? 'complete'
+    : !enabled
+      ? 'partial'
+      : !managed.active
+        ? 'loading'
+        : managed.coverage;
+  const combinedRows = managed
+    ? [...rows.keys(), ...managed.rows]
+    : [...rows.keys()];
+  const coverage: SessionActionQueueProps['coverage'] = !enabled
+    ? 'partial'
+    : localCoverage === 'loading' || managedCoverage === 'loading'
+      ? 'loading'
+      : localCoverage === 'complete' && managedCoverage === 'complete'
+        ? 'complete'
+        : (!hasLocal && managedCoverage === 'error') ||
+            (!hasManaged && localCoverage === 'error') ||
+            (localCoverage === 'error' && managedCoverage === 'error') ||
+            ((localCoverage === 'error' || managedCoverage === 'error') &&
+              combinedRows.length === 0 &&
+              entries.length === 0)
+          ? 'error'
+          : 'partial';
+  return {
+    view,
+    rows: combinedRows,
+    coverage,
+    onRetry: () => {
+      if (hasLocal) setRetry((value) => value + 1);
+      managed?.onRetry();
+    },
     onSelect: (row) => {
       const session = rows.get(row);
-      if (session) onSelect(session, Boolean(row.current));
+      if (session) {
+        onSelect(session, Boolean(row.current));
+        return;
+      }
+      if (managed) {
+        onDismissSurface?.();
+        managed.onSelect(row);
+      }
     },
   };
 }
