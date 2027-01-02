@@ -28,6 +28,27 @@ async function localModel(handle: RequestListener) {
   return createTeamTextModel(String(address.port), 'team/model:1')!;
 }
 
+it.each([
+  [{ total_tokens: 0 }, 0],
+  [{ total_tokens: 42 }, 42],
+  [{ prompt_tokens: 5, completion_tokens: 6 }, 11],
+  [undefined, null],
+  [{ total_tokens: -1 }, null],
+  [{ total_tokens: 1.5 }, null],
+  [{ total_tokens: '42' }, null],
+  [{ prompt_tokens: 5 }, null],
+] as const)(
+  'reports known and missing usage separately %#',
+  async (usage, expected) => {
+    const model = await localModel((_, res) =>
+      res.end(JSON.stringify({ choices: [{ message: assistant }], usage })),
+    );
+    const record = vi.fn();
+    await model(prompt, signal, record);
+    expect(record).toHaveBeenCalledExactlyOnceWith(expected);
+  },
+);
+
 it('only enables a complete fixed configuration', () => {
   expect(createTeamTextModel(undefined, undefined)).toBeUndefined();
   for (const port of ['1024', '65535']) {
@@ -92,6 +113,26 @@ it('sends only fixed model and text fields directly without credentials', async 
   });
 });
 
+it('keeps invisible-only history readable while rejecting a new invisible prompt', async () => {
+  let received: unknown;
+  const model = await localModel(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    received = JSON.parse(Buffer.concat(chunks).toString());
+    res.end(JSON.stringify({ choices: [{ message: assistant }] }));
+  });
+  const history = [
+    { role: 'user' as const, content: '\u200b' },
+    { role: 'assistant' as const, content: '\u0301' },
+    { ...prompt[0] },
+  ];
+  await expect(model(history, signal)).resolves.toBe('收到');
+  expect(received).toMatchObject({ messages: history });
+  await expect(
+    model([{ role: 'user', content: '\u200b' }], signal),
+  ).rejects.toEqual(failure);
+});
+
 it('rejects non-text, over-budget and cancelled inputs before sending', async () => {
   const handle = vi.fn<RequestListener>((_, res) => res.end());
   const model = await localModel(handle);
@@ -99,6 +140,7 @@ it('rejects non-text, over-budget and cancelled inputs before sending', async ()
     [],
     [{ role: 'system', content: 'private' }],
     [{ role: 'user', content: [] }],
+    [{ role: 'user', content: '\u200b' }],
     [{ role: 'user', content: 'x'.repeat(16_001) }],
     Array(3).fill({ role: 'user', content: '汉'.repeat(16_000) }),
     Array(2).fill({ role: 'user', content: '\0'.repeat(16_000) }),
@@ -119,12 +161,26 @@ it.each([
   { message: { ...assistant, audio: {} } },
   { message: { ...assistant, content: ['private'] } },
   { message: { ...assistant, content: ' ' } },
+  { message: { ...assistant, content: '\u200b' } },
   { message: { ...assistant, role: 'tool' } },
 ])('rejects unsafe response choice %#', async (choice) => {
   const model = await localModel((_, res) =>
     res.end(JSON.stringify({ choices: [choice] })),
   );
   await expect(model(prompt, signal)).rejects.toEqual(failure);
+});
+
+it('treats an absent, null or stop finish reason as a complete reply', async () => {
+  for (const choice of [
+    { message: assistant },
+    { message: assistant, finish_reason: null },
+    { message: assistant, finish_reason: 'stop' },
+  ]) {
+    const model = await localModel((_, res) =>
+      res.end(JSON.stringify({ choices: [choice] })),
+    );
+    await expect(model(prompt, signal)).resolves.toBe('收到');
+  }
 });
 
 it('rejects invalid UTF-8 bytes and lone surrogates in model responses', async () => {

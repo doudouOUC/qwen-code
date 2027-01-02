@@ -9,6 +9,7 @@ import { request } from 'node:http';
 export type TeamTextModel = (
   messages: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>,
   signal: AbortSignal,
+  onUsage?: (tokens: number | null) => void,
 ) => Promise<string>;
 
 const MAX_BYTES = 128 * 1024;
@@ -29,7 +30,14 @@ export function isWellFormedText(text: string) {
   return true;
 }
 
-function parseReply(bytes: Buffer): string {
+export function hasVisibleText(text: string) {
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(text);
+}
+
+function parseReply(
+  bytes: Buffer,
+  onUsage?: (tokens: number | null) => void,
+): string {
   const reply = JSON.parse(
     new TextDecoder('utf-8', { fatal: true }).decode(bytes),
   );
@@ -44,16 +52,27 @@ function parseReply(bytes: Buffer): string {
     'function_call' in reply ||
     'tool_calls' in choice ||
     'function_call' in choice ||
-    (choice.finish_reason !== undefined && choice.finish_reason !== 'stop') ||
+    (choice.finish_reason !== undefined &&
+      choice.finish_reason !== null &&
+      choice.finish_reason !== 'stop') ||
     message?.role !== 'assistant' ||
     Object.keys(message).some((key) => key !== 'role' && key !== 'content') ||
     typeof message.content !== 'string' ||
     !isWellFormedText(message.content) ||
-    !message.content.trim() ||
+    !hasVisibleText(message.content) ||
     message.content.length > MAX_TEXT
   ) {
     throw new Error(FAILURE);
   }
+  const total: unknown = reply.usage?.total_tokens;
+  const prompt: unknown = reply.usage?.prompt_tokens;
+  const completion: unknown = reply.usage?.completion_tokens;
+  const valid = (n: unknown): n is number =>
+    typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  const sum = valid(prompt) && valid(completion) ? prompt + completion : null;
+  onUsage?.(
+    total === undefined && valid(sum) ? sum : valid(total) ? total : null,
+  );
   return message.content;
 }
 
@@ -73,18 +92,22 @@ export function createTeamTextModel(
     throw new Error('Invalid team text model configuration');
   }
 
-  return async (messages, signal) => {
+  return async (messages, signal, onUsage) => {
     try {
       signal.throwIfAborted();
       if (!messages.length) throw new Error(FAILURE);
       const clean = [];
       let length = 0;
-      for (const { role, content } of messages) {
+      for (const [index, { role, content }] of messages.entries()) {
         if (
           (role !== 'user' && role !== 'assistant') ||
           typeof content !== 'string' ||
           content.length > MAX_TEXT ||
-          !content.trim()
+          // Older releases could persist invisible-only history; apply the
+          // stricter rule only to the new prompt appended last.
+          (index === messages.length - 1
+            ? !hasVisibleText(content)
+            : !content.trim())
         ) {
           throw new Error(FAILURE);
         }
@@ -128,7 +151,7 @@ export function createTeamTextModel(
         req.on('error', reject);
         req.end(body);
       });
-      return parseReply(bytes);
+      return parseReply(bytes, onUsage);
     } catch (error) {
       throw new Error(FAILURE, { cause: error });
     }
