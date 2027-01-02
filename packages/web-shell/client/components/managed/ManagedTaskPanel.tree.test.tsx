@@ -5,11 +5,19 @@
  */
 
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { I18nProvider, type Language } from '../../i18n';
 import { ManagedTaskPanel } from './ManagedTaskPanel';
 import type {
+  ManagedAgentProvider,
   ManagedAgentSessionSummary,
   ManagedTask,
 } from './managed-agent-provider';
@@ -65,11 +73,16 @@ const summary = (
 });
 
 function show(
-  listSessions: () => Promise<{ sessions: ManagedAgentSessionSummary[] }>,
+  listSessions: ManagedAgentProvider['listSessions'],
   {
     language = 'en' as Language,
     sessionId = 's1',
     catalogRevision = 0,
+    targetProvider = { listSessions },
+    data = rows,
+    loading = false,
+    selectedId = undefined as string | undefined,
+    selectedTask = undefined as ManagedTask | undefined,
     onOpenTarget = vi.fn(),
   } = {},
 ) {
@@ -77,12 +90,12 @@ function show(
     <I18nProvider language={language}>
       <ManagedTaskPanel
         wide
-        targetProvider={{ listSessions }}
+        targetProvider={targetProvider}
         catalogRevision={catalogRevision}
         tasks={{
-          page: { data: rows, hasMore: false },
+          page: { data, hasMore: false },
           events: [],
-          loading: false,
+          loading,
           moreEvents: false,
           historyGap: false,
           hasPrevious: false,
@@ -93,8 +106,8 @@ function show(
           previous: vi.fn(),
           loadMoreEvents: vi.fn(),
           error: undefined,
-          selectedId: undefined,
-          task: undefined,
+          selectedId,
+          task: selectedTask,
         }}
         cancel={{
           states: {},
@@ -113,7 +126,258 @@ function show(
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const page = (offset: number) =>
+  Array.from({ length: 50 }, (_, i) => ({
+    ...summary(),
+    sessionId: `other-${offset + i}`,
+  }));
+
+function catalogWithTarget(position: number) {
+  return vi.fn(async ({ cursor }: { cursor?: string }) => {
+    const offset = Number(cursor ?? 0);
+    const sessions = page(offset);
+    const index = position - 1 - offset;
+    if (index >= 0 && index < sessions.length) sessions[index] = summary();
+    return { sessions, nextCursor: String(offset + 50) };
+  });
+}
+
+it.each([50, 51, 101, 150])(
+  'locates row %i once for both turns and stops there',
+  async (position) => {
+    const list = catalogWithTarget(position);
+    const onOpenTarget = vi.fn();
+    render(show(list, { onOpenTarget }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'View delegated Session' }),
+    );
+    expect(onOpenTarget).toHaveBeenCalledWith('dest', 'ws-a');
+    expect(list.mock.calls.map(([request]) => request.cursor)).toEqual(
+      [undefined, '50', '100'].slice(0, Math.ceil(position / 50)),
+    );
+    for (const [request] of list.mock.calls) {
+      expect(request).toMatchObject({
+        clientId: 'client',
+        archiveState: 'unarchived',
+        limit: 50,
+      });
+    }
+  },
+);
+
+it('never requests page four or opens row 151', async () => {
+  const list = catalogWithTarget(151);
+  const onOpenTarget = vi.fn();
+  render(show(list, { onOpenTarget }));
+  await screen.findByText('Destination Session summary unavailable');
+  expect(list.mock.calls.map(([request]) => request.cursor)).toEqual([
+    undefined,
+    '50',
+    '100',
+  ]);
+  expect(
+    screen.queryByRole('button', { name: 'View delegated Session' }),
+  ).toBeNull();
+  expect(screen.queryByText(/wt\/a|pkg\/a|feat\/a/)).toBeNull();
+  expect(onOpenTarget).not.toHaveBeenCalled();
+});
+
+it.each([
+  { sessions: [summary()], nextCursor: 'again' },
+  { sessions: [summary(), page(0)[0]] },
+  { sessions: [{ ...summary(), lifecycleStatus: 'archived' }] },
+  { sessions: [{ ...summary(), lifecycleStatus: 'deleted' }] },
+])('rejects drift or inactive targets %#', async (second) => {
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({ sessions: page(0), nextCursor: 'again' })
+    .mockResolvedValue(second);
+  render(show(list));
+  await screen.findByText('Destination Session summary unavailable');
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(
+    screen.queryByText(/wt\/a|pkg\/a|feat\/a|View delegated Session/),
+  ).toBeNull();
+});
+
+it('discards an empty continuation even with a fresh cursor', async () => {
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({ sessions: page(0), nextCursor: 'p2' })
+    .mockResolvedValueOnce({ sessions: [], nextCursor: 'p3' })
+    .mockResolvedValue({ sessions: [summary()] });
+  render(show(list));
+  await screen.findByText('Destination Session summary unavailable');
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(
+    screen.queryByRole('button', { name: 'View delegated Session' }),
+  ).toBeNull();
+});
+
+it('discards the first match if a shared continuation loses access', async () => {
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({ sessions: [summary()], nextCursor: 'more' })
+    .mockRejectedValue(new Error('revoked'));
+  const data = [rows[0], { ...rows[1], targetSessionId: 'another' }];
+  render(show(list, { data }));
+  expect(
+    await screen.findAllByText('Destination Session summary unavailable'),
+  ).toHaveLength(2);
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(
+    screen.queryByText(/wt\/a|pkg\/a|feat\/a|View delegated Session/),
+  ).toBeNull();
+});
+
+it.each(['none', 'control', 'panel'] as const)(
+  'restores the same destination after revalidation unless focus moved (%s)',
+  async (interaction) => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const sessions = [summary(), { ...summary(), sessionId: 'second' }];
+    const pending = Promise.withResolvers<{ sessions: typeof sessions }>();
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({ sessions })
+      .mockReturnValueOnce(pending.promise);
+    const data = [rows[0], { ...rows[1], targetSessionId: 'second' }];
+    render(show(list, { data }));
+    const name = 'View delegated Session';
+    const buttons = await screen.findAllByRole('button', { name });
+    buttons[1].focus();
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.queryByRole('button', { name })).toBeNull();
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    const close = screen.getByRole('button', { name: 'Close tasks' });
+    if (interaction === 'control') close.focus();
+    if (interaction === 'panel') {
+      const loadingText = screen.getAllByText('Loading…')[0];
+      fireEvent.pointerDown(loadingText);
+    }
+    await act(async () => pending.resolve({ sessions }));
+    const restored = screen.getAllByRole('button', { name });
+    if (interaction === 'none') {
+      expect(document.activeElement).toBe(restored[1]);
+    } else if (interaction === 'control') {
+      expect(document.activeElement).toBe(close);
+    } else {
+      expect(document.activeElement).not.toBe(restored[0]);
+      expect(document.activeElement).not.toBe(restored[1]);
+    }
+  },
+);
+
+it('invalidates on hide and checks access again on foreground', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({ sessions: [summary()] })
+    .mockRejectedValueOnce(new Error('revoked'))
+    .mockResolvedValue({ sessions: [summary()] });
+  render(show(list));
+  const name = 'View delegated Session';
+  (await screen.findByRole('button', { name })).focus();
+  hidden.mockReturnValue(true);
+  fireEvent(document, new Event('visibilitychange'));
+  expect(screen.queryByText(/feat\/a|View delegated Session/)).toBeNull();
+  expect(list).toHaveBeenCalledTimes(1);
+  hidden.mockReturnValue(false);
+  fireEvent(document, new Event('visibilitychange'));
+  const unavailable = await screen.findByText(
+    'Destination Session summary unavailable',
+  );
+  expect(unavailable.getAttribute('role')).toBe('status');
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(
+    screen.queryByText(/wt\/a|pkg\/a|feat\/a|View delegated Session/),
+  ).toBeNull();
+  const fallback = screen.getByRole('button', { name: /turn-1/ });
+  expect(document.activeElement).toBe(fallback);
+  hidden.mockReturnValue(true);
+  fireEvent(document, new Event('visibilitychange'));
+  hidden.mockReturnValue(false);
+  fireEvent(document, new Event('visibilitychange'));
+  const button = await screen.findByRole('button', { name });
+  expect(document.activeElement).toBe(fallback);
+  expect(document.activeElement).not.toBe(button);
+});
+
+it('moves focus to the affected group or an enabled detail control when access is lost', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const second = { ...summary(), sessionId: 'second' };
+  const data = [rows[0], { ...rows[1], targetSessionId: 'second' }];
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({ sessions: [summary(), second] })
+    .mockResolvedValueOnce({ sessions: [summary()] });
+  const view = render(show(list, { data }));
+  const name = 'View delegated Session';
+  const buttons = await screen.findAllByRole('button', { name });
+  buttons[1].focus();
+  hidden.mockReturnValue(true);
+  fireEvent(document, new Event('visibilitychange'));
+  hidden.mockReturnValue(false);
+  fireEvent(document, new Event('visibilitychange'));
+  await screen.findByText('Destination Session summary unavailable');
+  expect(document.activeElement).toBe(
+    screen.getByRole('button', { name: /turn-2/ }),
+  );
+  view.unmount();
+
+  const detailList = vi
+    .fn()
+    .mockResolvedValueOnce({ sessions: [summary()] })
+    .mockResolvedValueOnce({ sessions: [] });
+  render(
+    show(detailList, {
+      loading: true,
+      selectedId: rows[0].taskId,
+      selectedTask: rows[0],
+    }),
+  );
+  (await screen.findByRole('button', { name })).focus();
+  hidden.mockReturnValue(true);
+  fireEvent(document, new Event('visibilitychange'));
+  hidden.mockReturnValue(false);
+  fireEvent(document, new Event('visibilitychange'));
+  const unavailable = await screen.findByText(
+    'Destination Session summary unavailable',
+  );
+  expect(unavailable.getAttribute('role')).toBe('status');
+  expect(document.activeElement).toBe(
+    screen.getByRole('button', { name: 'Back to tasks' }),
+  );
+});
+
+it('abandons a late continuation across a source switch', async () => {
+  const late = Promise.withResolvers<{
+    sessions: ManagedAgentSessionSummary[];
+    nextCursor: string;
+  }>();
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce({ sessions: page(0), nextCursor: 'more' })
+    .mockReturnValueOnce(late.promise)
+    .mockResolvedValue({ sessions: [] });
+  const targetProvider = { listSessions: list };
+  const view = render(show(list, { targetProvider }));
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  view.rerender(show(list, { sessionId: 's2', targetProvider }));
+  await screen.findByText('Destination Session summary unavailable');
+  expect(list.mock.calls[1][0].signal.aborted).toBe(true);
+  await act(async () =>
+    late.resolve({ sessions: [summary()], nextCursor: 'late' }),
+  );
+  expect(list).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText(/feat\/a|View delegated Session/)).toBeNull();
+});
 
 it.each([{ sessionId: 'other' }, { workspaceId: 'other' }])(
   'ignores a ready worktree with a mismatched owner (%j)',

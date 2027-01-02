@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n';
+import { getShadowAwareActiveElement } from '../../utils/dom';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import {
@@ -170,19 +171,66 @@ export function ManagedTaskPanel({
   }
   const selectedTarget = task && destinationKey(task);
   if (selectedTarget) destinations.add(selectedTarget);
+  const [visible, setVisible] = useState(() => !document.hidden);
+  const pendingTargetFocus = useRef<string | null>(null);
+  const clearTargetFocus = () => {
+    pendingTargetFocus.current = null;
+  };
+  useEffect(() => {
+    const changed = () => {
+      const body = bodyRef.current;
+      if (document.hidden && body) {
+        const active = getShadowAwareActiveElement(body);
+        const key = active?.getAttribute('data-delegation-target');
+        if (key && body.contains(active)) {
+          // Keep focus inside the panel while revalidation removes the button.
+          pendingTargetFocus.current = key;
+          body.focus({ preventScroll: true });
+        }
+      }
+      setVisible(!document.hidden);
+    };
+    document.addEventListener('visibilitychange', changed);
+    return () => {
+      document.removeEventListener('visibilitychange', changed);
+      clearTargetFocus();
+    };
+  }, [clientId, sessionId, targetProvider, tasks.selectedId]);
   const targets = useDelegationTargets(
-    tasksAvailable && tasks.error === undefined ? targetProvider : undefined,
+    visible && tasksAvailable && tasks.error === undefined
+      ? targetProvider
+      : undefined,
     clientId,
-    destinations.size
-      ? JSON.stringify([sessionId, catalogRevision, [...destinations].sort()])
-      : '',
+    sessionId,
+    catalogRevision,
+    destinations,
   );
+  useLayoutEffect(() => {
+    if (!visible || targets.loading) return;
+    const key = pendingTargetFocus.current;
+    clearTargetFocus();
+    const body = bodyRef.current;
+    if (!key || !body || getShadowAwareActiveElement(body) !== body) return;
+    const target = Array.from(
+      body.querySelectorAll<HTMLButtonElement>('[data-delegation-target]'),
+    ).find((button) => button.dataset.delegationTarget === key);
+    const group = target
+      ? undefined
+      : Array.from(
+          body.querySelectorAll<HTMLElement>('[data-delegation-group]'),
+        ).find((item) => item.dataset.delegationGroup === key);
+    const fallback =
+      group?.querySelector<HTMLButtonElement>('button:not(:disabled)') ??
+      body.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    (target ?? fallback)?.focus({ preventScroll: true });
+  }, [visible, targets.loading]);
   const targetContext = (row: ManagedTask) => {
-    if (!destinationKey(row)) return null;
+    const key = destinationKey(row);
+    if (!key) return null;
     const summary = targets.find(row);
     if (!summary)
       return (
-        <p className="text-xs text-muted-foreground">
+        <p role="status" className="text-xs text-muted-foreground">
           {t(targets.loading ? 'managed.loading' : 'managed.tasks.noSummary')}
         </p>
       );
@@ -208,6 +256,7 @@ export function ManagedTaskPanel({
         )}
         {onOpenTarget && (
           <Button
+            data-delegation-target={key}
             variant="outline"
             size="sm"
             className="h-auto max-w-full whitespace-normal"
@@ -322,6 +371,11 @@ export function ManagedTaskPanel({
       ref={bodyRef}
       tabIndex={-1}
       className="flex min-h-0 flex-col gap-3 outline-none"
+      onPointerDownCapture={clearTargetFocus}
+      onMouseDownCapture={clearTargetFocus}
+      onFocusCapture={(event) => {
+        if (event.target !== event.currentTarget) clearTargetFocus();
+      }}
     >
       <Button className="self-start" variant="ghost" size="sm" onClick={close}>
         {t('common.close')}
@@ -335,6 +389,11 @@ export function ManagedTaskPanel({
       ref={bodyRef}
       tabIndex={-1}
       className="flex min-h-0 flex-1 flex-col gap-3 outline-none"
+      onPointerDownCapture={clearTargetFocus}
+      onMouseDownCapture={clearTargetFocus}
+      onFocusCapture={(event) => {
+        if (event.target !== event.currentTarget) clearTargetFocus();
+      }}
     >
       <div className="flex shrink-0 flex-wrap gap-2">
         {tasks.selectedId && (
@@ -390,7 +449,11 @@ export function ManagedTaskPanel({
             const first = rows[0];
             const grouped = !!destinationKey(first);
             return (
-              <div key={key} className="space-y-2 rounded-md border p-3">
+              <div
+                key={key}
+                data-delegation-group={grouped ? key : undefined}
+                className="space-y-2 rounded-md border p-3"
+              >
                 {grouped && (
                   <>
                     <h3 className="break-all font-medium">
