@@ -1964,6 +1964,8 @@ export function registerHostedPromptRoute({
     // LAST synchronous evaluation of this exact set: this first call
     // refuses early, the post-probe one is what guards the claim.
     const turnSlotLatch = (): string | undefined => {
+      if (session.withdrawnPrompts?.has(promptId))
+        return 'hosted_prompt_cancelled';
       if (compressionBusy(session)) return 'session_context_busy';
       if (session.mcpClosing) return 'hosted_session_closing';
       if (session.hooksBusy) return 'hosted_hook_operation_active';

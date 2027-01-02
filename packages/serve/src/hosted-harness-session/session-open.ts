@@ -241,6 +241,7 @@ import {
   settleCancelledHarnessTurn,
   settleCancelledHookTurn,
   settleProjectablePromptId,
+  withdrawUnacceptedPrompt,
 } from './turn-cancellation.js';
 import {
   parkedOnRuntime,
@@ -1166,7 +1167,13 @@ export function registerHostedSessionOpenRoutes({
         target === undefined ||
         (resident.active && resident.active.promptId !== cancellationPromptId)
       ) {
-        error(res, 409, 'hosted_cancel_identity_mismatch');
+        error(
+          res,
+          409,
+          (await withdrawUnacceptedPrompt(resident, cancellationPromptId))
+            ? 'hosted_cancel_prompt_not_accepted'
+            : 'hosted_cancel_identity_mismatch',
+        );
         return;
       }
       if (

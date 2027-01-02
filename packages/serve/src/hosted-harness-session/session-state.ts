@@ -263,6 +263,8 @@ export interface HostedSession {
   lifecycle?: ManagedSessionLifecycleAuthority;
   lifecycleKind?: 'close' | 'delete';
   cleanupBlocked?: boolean;
+  /** Prompts cancelled before this Session accepted them; it takes none of them. */
+  withdrawnPrompts?: Set<string>;
   cleanupHolds?: Map<string, HostedCleanupHold>;
   cleanupRetry?: Promise<void>;
   recoveryCleanupOnly?: boolean;

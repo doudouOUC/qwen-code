@@ -36,6 +36,7 @@ import { hostedRuntimeSessionId } from './hosted-workspace-tool-turn.js';
 import { HostedAutomationSession } from './hosted-automation-session.js';
 import { AUTOMATION_INPUT_SOURCE } from '@qwen-code/qwen-code-core/managed-runtime/managed-automation-operations.js';
 import { HostedMonitorWakeScheduler } from './hosted-monitor-wake.js';
+import type { HostedSession } from './hosted-harness-session/session-state.js';
 
 describe('Hosted Harness no-tool session', () => {
   useHostedTextSession();
@@ -510,6 +511,84 @@ describe('Hosted Harness no-tool session', () => {
         .eventsInSequenceRange(1, authority.committedSequence)
         .filter((event) => event.kind === 'cancel.requested'),
     ).toEqual([]);
+  });
+
+  describe('for a prompt the Session never accepted', () => {
+    const never = '10000000-0000-4000-8000-000000000099';
+    async function idleSession(route: string) {
+      const f = await recoveryFileSession();
+      await f.submit();
+      await f.idle();
+      const cancel = async () =>
+        (
+          await f
+            .authorize(
+              supertest(f.server).post(`/session/${SESSION_ID}/${route}`),
+            )
+            .send(
+              route === 'cancel'
+                ? { promptId: never }
+                : {
+                    managedSessionStore: store(),
+                    toolProfile: 'hosted-workspace-files/1',
+                    passiveManagedRuntimeRecovery: true,
+                    cancellationTakeover: true,
+                    cancellationPromptId: never,
+                  },
+            )
+            .expect(409)
+        ).body.code;
+      const prompt = [{ type: 'text', text: 'follow-up' }];
+      const submit = (promptId: string) =>
+        f
+          .authorize(supertest(f.server).post(`/session/${SESSION_ID}/prompt`))
+          .send({
+            prompt,
+            promptId,
+            payloadDigest: `sha256:${createHash('sha256').update(JSON.stringify(prompt)).digest('hex')}`,
+          });
+      return { ...f, cancel, submit };
+    }
+
+    it.each(['load', 'cancel'])('withdraws it on %s', async (route) => {
+      const f = await idleSession(route);
+      state.model.mockClear();
+
+      expect(await f.cancel()).toBe('hosted_cancel_prompt_not_accepted');
+      expect(await f.cancel()).toBe('hosted_cancel_prompt_not_accepted');
+
+      const late = await f.submit(never).expect(409);
+      expect(late.body.code).toBe('hosted_prompt_cancelled');
+      expect(state.model).not.toHaveBeenCalled();
+      await f.submit(randomUUID()).expect(202);
+      await f.idle();
+      expect(state.model).toHaveBeenCalledOnce();
+    });
+
+    it.each(['being admitted', 'stopped writes', 'lost writer'])(
+      'does not withdraw it without proof (%s)',
+      async (doubt) => {
+        const f = await idleSession('load');
+        const resident = f.resident as unknown as HostedSession;
+        if (doubt === 'being admitted')
+          resident.active = {
+            promptId: never,
+            digest: '',
+            abort: new AbortController(),
+          };
+        if (doubt === 'stopped writes')
+          vi.spyOn(
+            f.resident.managed.authority,
+            'writesStopped',
+            'get',
+          ).mockReturnValue(true);
+        if (doubt === 'lost writer')
+          state.assertWritable.mockRejectedValueOnce(new Error('writer lost'));
+
+        expect(await f.cancel()).toBe('hosted_cancel_identity_mismatch');
+        resident.active = undefined;
+      },
+    );
   });
 
   it.each([false, true])(

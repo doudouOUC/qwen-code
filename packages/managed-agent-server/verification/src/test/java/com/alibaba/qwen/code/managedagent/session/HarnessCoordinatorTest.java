@@ -2916,6 +2916,39 @@ class HarnessCoordinatorTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"hosted_cancel_prompt_not_accepted,true,1", "hosted_cancel_prompt_not_accepted,false,1",
+            "hosted_cancel_identity_mismatch,true,0"})
+    void settlesACancelOnlyWhenTheLiveHarnessNeverTookThePrompt(String code, boolean workspace, int settled) {
+        AgentStateStore store = mock(AgentStateStore.class);
+        HarnessConnector harness = mock(HarnessConnector.class);
+        TurnRecord claimed = turn("tenant", "session", "turn", "prompt", null, 0, "CANCELLING", true, 0);
+        when(store.claimTurn(eq("tenant"), eq("session"), eq("turn"), anyString(), any(Duration.class)))
+                .thenReturn(Optional.of(claimed));
+        when(store.findTurn("tenant", "session", "turn")).thenReturn(Optional.of(claimed));
+        when(store.requireSession("tenant", "session")).thenReturn(new SessionRecord("tenant", "session",
+                "qwen-code", null, null, "ACTIVE", "boot-old", "epoch-old", 4, 4, 0, 1, 1, null, 1,
+                workspace ? new ContextBinding("tenant", "ws-a", 1, "storage-a", ".", "config-a", 1) : null,
+                workspace ? "default" : null, workspace ? "hosted-workspace-shell/1" : null));
+        when(store.withdrawSubmissionAttempted(eq("tenant"), eq("session"), eq("turn"), anyString())).thenReturn(true);
+        when(harness.isWorkspaceFilesAvailable()).thenReturn(true);
+        HarnessHttpFailure refused = new HarnessHttpFailure("refused", null, 409, "", Map.of("code", code));
+        when(harness.recoverManagedRuntime("tenant", "session", true, "prompt")).thenThrow(refused);
+        when(harness.recoverManagedRuntime("tenant", "session", true))
+                .thenReturn(new Attachment("boot-old", null, 4L, "epoch-old"));
+        doThrow(refused).when(harness).cancelOriginalTurn("tenant", "session", "prompt");
+        HarnessCoordinator coordinator = new HarnessCoordinator(store, harness, mock(RuntimeWarmer.class),
+                directExecutor(), Clock.systemUTC(), new ManagedAgentProperties());
+        try {
+            coordinator.dispatch("tenant", "session", "turn");
+        } finally {
+            coordinator.close();
+        }
+        verify(store, times(settled)).cancelBeforeAdmission(eq("tenant"), eq("session"), eq("turn"), anyString());
+        verify(store, times(1 - settled)).scheduleTurnRetry(eq("tenant"), eq("session"), eq("turn"),
+                anyString(), anyLong(), anyBoolean());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"missing-admission", "failure-takeover", "cancel-takeover",
             "unknown-cancellation"})
     void unsettledRecoveryRetryDoesNotLogTerminalFailure(String lane) {

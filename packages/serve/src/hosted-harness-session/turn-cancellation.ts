@@ -716,6 +716,39 @@ export function runSettleProjection(
     });
 }
 
+/**
+ * Cancels a prompt this Session never accepted, so that a late request cannot
+ * start it. False when the Session cannot prove that.
+ */
+export async function withdrawUnacceptedPrompt(
+  session: HostedSession,
+  promptId: string,
+): Promise<boolean> {
+  const { authority } = session.managed;
+  if (
+    !session.stores ||
+    session.active?.promptId === promptId ||
+    authority.writesStopped ||
+    authority
+      .eventOutline(authority.committedSequence)
+      .some(
+        (event) =>
+          event.kind === 'input.accepted' &&
+          event.payload['turnId'] === promptId,
+      )
+  )
+    return false;
+  // Before the writer check, so that no request gets in meanwhile.
+  (session.withdrawnPrompts ??= new Set()).add(promptId);
+  try {
+    // Another writer may have accepted the prompt since this one lost its lease.
+    await session.stores.assertWritable();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function registerHostedCancellationRoutes(
   app: Application,
   sessions: Map<string, HostedSession>,
@@ -742,7 +775,13 @@ export function registerHostedCancellationRoutes(
             event.payload['turnId'] === targetPromptId,
         )
       )
-        return error(res, 409, 'hosted_cancel_identity_mismatch');
+        return error(
+          res,
+          409,
+          (await withdrawUnacceptedPrompt(session, targetPromptId))
+            ? 'hosted_cancel_prompt_not_accepted'
+            : 'hosted_cancel_identity_mismatch',
+        );
       if (
         events.some(
           (event) =>

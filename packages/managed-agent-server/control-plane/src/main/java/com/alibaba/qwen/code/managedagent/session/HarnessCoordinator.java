@@ -493,11 +493,19 @@ public class HarnessCoordinator {
                     error, false);
         } catch (HarnessHttpFailure error) {
             failure = error;
+            if (error.getStatusCode() == 409
+                    && "hosted_cancel_prompt_not_accepted".equals(error.getErrorCode())
+                    && store.withdrawSubmissionAttempted(tenantId, sessionId, turnId, owner)) {
+                // The live Harness never took this prompt and now never will.
+                failure = null;
+                store.cancelBeforeAdmission(tenantId, sessionId, turnId, owner);
+                recordDispatchState("cancelled", null, true, false);
+                keepLease = true;
             // An uncertain teardown is a refusal, not a wait: only an
             // operator or the lifecycle authority reconciles the Session,
             // so no retry budget buys progress. The terminal record keeps
             // the code that names the recovery it needs.
-            if ("hosted_session_teardown_blocked".equals(
+            } else if ("hosted_session_teardown_blocked".equals(
                     error.getErrorCode())) {
                 keepLease = failTerminally(claimed,
                         "hosted_session_teardown_blocked",
@@ -1483,7 +1491,8 @@ public class HarnessCoordinator {
     }
 
     private void cancelOriginalTurn(SessionRecord session, TurnRecord turn) {
-        if (session.workspace() == null) {
+        // Without an event epoch the Harness may not hold the prompt, so the cancel names it.
+        if (session.workspace() == null && turn.harnessEventEpoch() != null) {
             harness.cancel(session.tenantId(), session.sessionId());
         } else {
             harness.cancelOriginalTurn(session.tenantId(), session.sessionId(), turn.promptId());

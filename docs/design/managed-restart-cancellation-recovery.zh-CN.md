@@ -12,6 +12,9 @@
 
 1. 保持健康续租频率。传输错误或可重试 5xx 耗尽单次请求预算后，仅在原 grant 仍有效时以一秒间隔重排。过期、明确拒绝或开始 seal 后停止，包括关闭与在途续租竞态。不隐式获取替代 grant。activation 心跳事务耗尽三次请求后，可在提交开始时的原 writer 租约内继续原样重试，保留相同事务身份、字节及摘要；普通事务仍最多尝试三次。租户锁争用保留共享请求预算，不允许经 activation 重试重新开启预算。提交回复保留并发 writer 续租取得的较晚期限。不可恢复的日志追加失败后停止后台 writer 保活；已知可回滚的非提交拒绝除外。不清除 authority 的写失败锁存。
 2. 缺少接纳 epoch 不代表未接纳。只有仍持有效调度 claim 的 owner，在锁定 Session 与原 head 并证明 writer 已 seal 或过期后，才可取消不明确请求。按 Session 自身协议，对作用域匹配且未压缩的日志做一次经过 head 验证的扫描，检查待结算输入及当前 prompt 是否曾被接纳。上一轮已结算 prompt 的 cleanup 可以在本次取消期间继续待处理，保留其资源引用供清理重试。在同一事务撤销提交标记并取消。缺失、外来或不完整证据继续阻断；已接纳的原生输入不能走此捷径。
+
+   存活的 writer 也可以自己给出证明（#23883）。如果取消加载或取消请求指明的 prompt 既没有被常驻 Session 接纳，也不在接纳过程中，Harness 会撤回该 prompt：此后一律以 `409 hosted_prompt_cancelled` 拒绝它。随后 Harness 向 Store 确认自己的 writer，并返回 `409 hosted_cancel_prompt_not_accepted`。收到该错误码后，dispatch owner 撤销提交标记，并将 Turn 结算为 `CANCELLED`。撤回记录保存在内存中：之后重新加载的常驻 Session 使用另一个 client id，本来就会拒绝发给前一个的请求。写入已停止、writer 确认失败或接纳正在进行时，仍返回原来的 `409 hosted_cancel_identity_mismatch`，该 Turn 会继续重试。没有 Workspace 的 Session 不使用指明 prompt 的取消加载，因此只要 Turn 没有 event epoch，就由取消请求指明 prompt。
+
 3. 对 Workspace 执行，在写公共恢复失败终态前，走取消接管并使用原 checkpoint/activation/prompt。Workspace 失败清理使用独立内部授权：必须匹配已接纳的具体 RUNNING Turn、有效 dispatch owner 和已记录的接纳 epoch，再核验原 Session 结构；不依赖公共取消命令，也不授予新的执行权限。普通取消仍要求已持久化的 CANCELLING 意图。Workspace 清理失败保持可重试。无 Workspace 的旧版 Session 在不支持接管时，保留尽力取消后写入失败终态的行为；这不构成原生清理或安全关闭的证明。恢复失败的终态写入是原子的，不能覆盖并发到达的用户取消。
 4. `await_runtime` 中结果未知的快照可以尝试取消原 execution 身份。该能力不允许继续运行或重试执行。Runtime 取消仍须观察到终态结果，或保留既有 abandoned/unobserved 区分，才能写入结算。结果未知的 agent/command 等待仍不具备取消条件。
 5. Harness 本地 Shell 发布器可能先于原 Worker 消失。只有明确的发布器连接拒绝才构成丢失证据；HTTP 拒绝、超时或格式错误的响应仍不确定。此后发布失败时，前台 capture 仅在以下情况下可按真实状态保留结果。被取消的命令需要自身真实的 aborted 进程结果、有效原始启动 PID，以及 POSIX 原进程组已消失的正向证据。自行结束的命令需要自身的进程结果，以及两条输出管道均已结束，这与完整 capture 所依据的证据相同。因自身时限而停止的命令需要同时具备这两类证据。Shell 在放弃等待管道之前，会先停止命令留在其进程组内的进程。进程组之外的遗留子进程若仍占用管道，就可能还在写入 Workspace，因此结果保持未知。child-process API 在原 handle 上提供 PID，完成结果不含 PID；其他执行方式和显式结果 PID 必须匹配。已转后台和结果缺失均保持未知；对被停止的命令，进程组仍活跃或权限拒绝以及 Windows 也保持未知。finalize 丢失时，保留结果明确标记 capture unavailable、producer lost、无 manifest、delivery blocked；finalize 已完成而 accept 丢失时，保留原有效 manifest，仅将 delivery 标为 blocked。仅同一 sink 的原结果对象及同样的物理停止证据可获得本地四字段 ACK，克隆或伪造的 envelope 不能绕过原发布器；该 ACK 不声称持久化 native outcome，也不伪造 outcomeRef。成功执行或任意发布失败都不能变成已见证的取消。
@@ -27,6 +30,7 @@
 - 分开保留失败基线测试和前次真实 Linux 证据。
 - 覆盖 writer 与 activation 续租预算耗尽、原样重试、并发续租期限不回退、不可恢复追加后停止保活、可回滚拒绝、明确拒绝/过期、seal 竞态及健康频率不变。
 - 覆盖有效/过期/sealed writer、已接纳原生输入、压缩/缺失 head、丢失调度 claim。验证 writer 已 seal 且上一轮已结算 prompt 仍欠 cleanup 时，未接纳轮次进入 `CANCELLED`，取消回执完成，cleanup 引用仍保留。
+- writer 存活时，取消一条从未到达的 prompt：该 Turn 进入 `CANCELLED`，迟到的同一 prompt 被拒绝，下一条 prompt 正常执行。没有证明时，Turn 保持 `CANCELLING`。
 - 覆盖 parked 取消接管、瞬态清理拒绝、未知 Runtime 取得停止证据与仍未知两种结果、不重放 execute 及公共终态唯一。
 - 验证不支持接管的旧版 Session 无论是否收到接纳回复，都进入失败终态；取消未收敛的 Workspace 则保留持有 claim 的重试，且不记录终态失败日志。
 - 使用真实前台父子进程复现原发布器丢失；只有原进程组停止后才允许 cancelled 执行和 unavailable capture。验证精确 dispatch claim 授权、外来/过期/未接纳 claim 拒绝，以及用户取消赢得终态竞争。
