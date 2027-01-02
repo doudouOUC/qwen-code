@@ -46,6 +46,7 @@ vi.mock('./hosted-workspace-broker.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./hosted-workspace-broker.js')>()),
   HostedWorkspaceBroker: class {
     resolveCapabilities = async () => {};
+    resolveExternalGrepSupported = async () => false;
     readonly runtimeSessionId = 'prompt-deliverables';
     readonly capabilityDigest = `sha256:${'a'.repeat(64)}`;
     readonly runtime = {
@@ -420,6 +421,7 @@ describe('HostedWorkspaceToolTurn deliverables & record_artifact gating', () => 
     const fakeHooks = {
       broker: {
         resolveCapabilities: async () => {},
+        resolveExternalGrepSupported: async () => false,
         runtimeSessionId: 'hooks-owner',
         capabilityDigest: `sha256:${'a'.repeat(64)}`,
         runtime: {
@@ -668,6 +670,7 @@ describe('HostedWorkspaceToolTurn deliverables & record_artifact gating', () => 
     const fakeHooks = {
       broker: {
         resolveCapabilities: async () => {},
+        resolveExternalGrepSupported: async () => false,
         runtimeSessionId: 'hooks-owner',
         capabilityDigest: `sha256:${'a'.repeat(64)}`,
         runtime: {
