@@ -49,6 +49,8 @@ export function estimateContextTextTokens(text: string): number {
 
 /**
  * Estimate the token count of a list of Content objects via char/4.
+ * Opaque signatures are excluded on every route. The trailing route
+ * arguments remain for compatibility with callers of the exported API.
  *
  * Reuses `estimateContentChars` so that inlineData / functionCall /
  * functionResponse get the same treatment they receive when computing
@@ -63,8 +65,8 @@ export function estimateContentTokens(
   contents: Content[],
   imageTokenEstimate: number = DEFAULT_IMAGE_TOKEN_ESTIMATE,
   imageTokenFloor?: number,
-  authType?: AuthType,
-  baseUrl?: string,
+  _authType?: AuthType,
+  _baseUrl?: string,
 ): number {
   let totalChars = 0;
   for (const content of contents) {
@@ -72,8 +74,6 @@ export function estimateContentTokens(
       content,
       imageTokenEstimate,
       imageTokenFloor,
-      authType,
-      baseUrl,
     );
   }
   return Math.ceil(totalChars / CHARS_PER_TOKEN);

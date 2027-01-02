@@ -8,7 +8,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AuthType, type ContentGenerator } from '../core/contentGenerator.js';
 import { CompressionStatus } from '../core/turn.js';
 import { LlmChat } from '../core/llm-chat.js';
-import { drain, modelChunk, streamOf } from '../test-utils/model-fixtures.js';
+import {
+  content,
+  drain,
+  modelChunk,
+  streamOf,
+  userText,
+} from '../test-utils/model-fixtures.js';
+import { estimateContentTokens } from './tokenEstimation.js';
 import {
   WINDOW,
   compress,
@@ -115,14 +122,205 @@ describe('cold compression signature routing', () => {
     expect(JSON.stringify(sent[0]!.contents)).toContain('visible old answer');
   });
 
-  it('keeps replayed signatures for non-DeepSeek Anthropic routes', async () => {
+  it('sizes a dedicated Anthropic model after dropping signed reasoning', async () => {
+    const config = fakeConfig({
+      model: 'gemini-2.5-pro',
+      authType: AuthType.USE_GEMINI,
+    });
+    config.getCompactionModel = () => 'anthropic:compact';
+    vi.mocked(config.getAllConfiguredModels).mockReturnValue([
+      {
+        id: 'compact',
+        label: 'compact',
+        authType: AuthType.USE_ANTHROPIC,
+        contextWindowSize: WINDOW,
+      },
+    ]);
+    const sent = mockSideQuery(config);
+    const history = Array.from({ length: 80 }, () => [
+      userText('Original request'),
+      content(
+        'model',
+        { thought: true, text: 'think'.repeat(680), thoughtSignature: 'sig' },
+        { text: 'visible answer' },
+      ),
+    ]).flat();
+
+    const result = await compress(config, history);
+
+    expect(result.info.compressionStatus).toBe(CompressionStatus.COMPRESSED);
+    expect(sent.map((request) => request.model)).toEqual(['anthropic:compact']);
+    expect(sent[0]!.contents[1]!.parts).toEqual([{ text: 'visible answer' }]);
+  });
+
+  it.each([
+    ['deepseek-v4-flash', 'https://proxy.example.org', false],
+    ['alias', 'https://api.deepseek.com/anthropic', true],
+  ] as const)(
+    'preserves the DeepSeek remainder for %s at %s (cache sharing %s)',
+    async (model, baseUrl, enableCacheControl) => {
+      const config = fakeConfig({
+        model,
+        authType: AuthType.USE_ANTHROPIC,
+        baseUrl,
+        enableCacheControl,
+      });
+      const sent = mockSideQuery(config);
+      const history = historyWithThoughtSignature('s'.repeat(60_000));
+      const chat = new LlmChat(config, {}, []);
+      chat.setHistory(history);
+      chat.setLastPromptTokenCount(estimateContentTokens(history) + 15_000);
+
+      const info = await chat.tryCompress('manual', true);
+
+      expect(info.compressionStatus).toBe(CompressionStatus.COMPRESSED);
+      expect(sent).toHaveLength(1);
+      expect(signatureChars(sent[0]!.contents)).toBe(
+        enableCacheControl ? 60_000 : 0,
+      );
+      expect(chat.getLastPromptTokenCount()).toBe(
+        estimateContentTokens(chat.getHistory()) + 15_000,
+      );
+    },
+  );
+
+  it('excludes empty thinking dropped before the latest Anthropic turn', async () => {
+    const config = fakeConfig({
+      model: 'claude-sonnet-4-6',
+      authType: AuthType.USE_ANTHROPIC,
+    });
+    mockSideQuery(config);
+    const history = [
+      userText('First'),
+      content(
+        'model',
+        { thought: true, text: '', thoughtSignature: 's'.repeat(60_000) },
+        { text: 'Visible answer '.repeat(200) },
+      ),
+      userText('Continue'),
+      content('model', { text: 'Done' }),
+    ];
+
+    const result = await compress(
+      config,
+      history,
+      estimateContentTokens(history) + 15_000,
+    );
+
+    expect(result.info.compressionStatus).toBe(CompressionStatus.COMPRESSED);
+    expect(result.info.newTokenCount).toBe(
+      estimateContentTokens(result.newHistory!) + 15_000,
+    );
+  });
+
+  it('does not mistake known main system and tool tokens for billed signatures', async () => {
+    const config = fakeConfig({
+      model: 'claude-sonnet-4-6',
+      authType: AuthType.USE_ANTHROPIC,
+      baseUrl: 'https://proxy.example.org',
+      enableCacheControl: false,
+    });
+    mockSideQuery(config);
+    const history = historyWithThoughtSignature('s'.repeat(40_000));
+    const systemInstruction = 'x'.repeat(4_000);
+    const tools = [
+      {
+        functionDeclarations: [
+          { name: 'lookup', description: 'y'.repeat(4_000) },
+        ],
+      },
+    ];
+    const chat = new LlmChat(config, { systemInstruction, tools }, []);
+    chat.setHistory(history);
+    chat.setLastPromptTokenCount(estimateContentTokens(history) + 11_500);
+
+    const info = await chat.tryCompress('manual', true);
+
+    expect(info.compressionStatus).toBe(CompressionStatus.COMPRESSED);
+    expect(chat.getLastPromptTokenCount()).toBe(
+      estimateContentTokens(chat.getHistory()) + 11_500,
+    );
+  });
+
+  it('strips thought signatures and pure signed thoughts on non-DeepSeek Anthropic cold compression without mutating history', async () => {
+    const config = fakeConfig({
+      model: 'claude-sonnet-4-6',
+      authType: AuthType.USE_ANTHROPIC,
+      baseUrl: 'https://proxy.example.org',
+    });
+    const signature = 's'.repeat(WINDOW * 4);
+    const history = historyWithThoughtSignature(signature);
+    const before = structuredClone(history);
+    const visibleEstimate = estimateContentTokens(history);
+    const signatureTokens = Math.ceil(signature.length / 4);
+    // Mock a provider that reported the signature bytes on the original
+    // prompt and still reports them on the side query's usage.
+    const sent = mockSideQuery(config, {
+      promptTokenCount: 3_445 + signatureTokens,
+    });
+    const result = await compress(
+      config,
+      history,
+      visibleEstimate + signatureTokens + 1_000,
+    );
+
+    expect(result.info.compressionStatus).toBe(CompressionStatus.COMPRESSED);
+    expect(sent).toHaveLength(1);
+    expect(signatureChars(sent[0]!.contents)).toBe(0);
+    expect(JSON.stringify(sent[0]!.contents)).not.toContain('old reasoning');
+    expect(JSON.stringify(sent[0]!.contents)).toContain('visible old answer');
+    expect(JSON.stringify(sent[0]!.contents)).toContain('visible final answer');
+    const newVisibleEstimate = estimateContentTokens(result.newHistory!);
+    expect(result.info.newTokenCount).toBeGreaterThanOrEqual(
+      newVisibleEstimate,
+    );
+    expect(result.info.newTokenCount).toBeLessThanOrEqual(
+      newVisibleEstimate + 2_000,
+    );
+    expect(history).toEqual(before);
+  });
+
+  it('preserves the signature-blind system/tool remainder when the provider count cannot include stripped signatures', async () => {
     const config = fakeConfig({
       model: 'claude-sonnet-4-6',
       authType: AuthType.USE_ANTHROPIC,
       baseUrl: 'https://proxy.example.org',
     });
     const sent = mockSideQuery(config);
-    const history = historyWithThoughtSignature('s'.repeat(WINDOW * 4));
+    const signature = 's'.repeat(WINDOW * 4);
+    const history = historyWithThoughtSignature(signature);
+    const visibleEstimate = estimateContentTokens(history);
+    const systemRemainder = 50_000;
+
+    const result = await compress(
+      config,
+      history,
+      visibleEstimate + systemRemainder,
+    );
+
+    expect(result.info.compressionStatus).toBe(CompressionStatus.COMPRESSED);
+    expect(sent).toHaveLength(1);
+    expect(signatureChars(sent[0]!.contents)).toBe(0);
+    const newVisibleEstimate = estimateContentTokens(result.newHistory!);
+    expect(result.info.newTokenCount).toBeGreaterThanOrEqual(
+      systemRemainder + newVisibleEstimate,
+    );
+    expect(result.info.newTokenCount).toBeLessThanOrEqual(
+      systemRemainder + newVisibleEstimate + 100,
+    );
+  });
+
+  it('still rejects genuinely oversized visible Anthropic history locally without sending a request', async () => {
+    const config = fakeConfig({
+      model: 'claude-sonnet-4-6',
+      authType: AuthType.USE_ANTHROPIC,
+      baseUrl: 'https://proxy.example.org',
+    });
+    const sent = mockSideQuery(config);
+    const history = Array.from({ length: 80 }, (_, index) => ({
+      role: index % 2 === 0 ? ('user' as const) : ('model' as const),
+      parts: [{ text: `turn-${index}-` + 'v'.repeat(4_000) }],
+    }));
 
     const result = await compress(config, history, 80_000);
 

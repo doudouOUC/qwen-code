@@ -9,9 +9,12 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Config } from '../config/config.js';
 import { ApprovalMode } from '../config/approval-mode.js';
 import {
+  estimateSystemInstructionTokens,
+  estimateToolTokens,
   isMainRouteSelector,
   type GenerateTextResult,
 } from '../core/baseLlmClient.js';
+import type { ContentGeneratorConfig } from '../core/contentGenerator.js';
 import { isQwenFamilyWireModel } from '../core/modalityDefaults.js';
 import { resolveReasoningForModel } from '../core/reasoning-overrides.js';
 import {
@@ -58,6 +61,7 @@ import {
   type RetryErrorClassificationContext,
 } from '../utils/retryErrorClassification.js';
 import {
+  isThoughtSignatureSentOnWire,
   resolveCompactionTuning,
   resolveSlimmingConfig,
   slimCompactionInput,
@@ -652,6 +656,54 @@ function formatCompressionApiErrorDetail(
   return undefined;
 }
 
+/**
+ * Estimate tokens for thought signatures that the main route actually sends
+ * on the wire inside the summarized history. Used only to keep fallback
+ * remainder accounting on the provider-reported basis when the original count
+ * may have billed those signatures; the signature-blind estimator elsewhere
+ * prices them at zero.
+ */
+function estimateWireSignatureTokens(
+  contents: Content[],
+  config: Config,
+  main: ContentGeneratorConfig,
+): number {
+  const { authType, baseUrl } = main;
+  let latestAnthropicTurn = -1;
+  if (authType === AuthType.USE_ANTHROPIC) {
+    const route = { ...main, baseUrl: resolveEffectiveBaseUrl(main) };
+    // DeepSeek clears signatures with thinking on and strips blocks with it off.
+    if (
+      isDeepSeekAnthropicRoute(
+        route,
+        resolveReasoningForModel(config, route)?.profile,
+      )
+    ) {
+      return 0;
+    }
+    // The converter merges consecutive assistant entries before dropping
+    // empty thinking from all but the latest assistant turn.
+    latestAnthropicTurn = contents.findLastIndex(
+      (entry, i) => entry.role === 'model' && contents[i - 1]?.role !== 'model',
+    );
+  }
+  let signatureChars = 0;
+  for (const [index, entry] of contents.entries()) {
+    if (entry.role !== 'model') continue;
+    for (const part of entry.parts ?? []) {
+      if (index < latestAnthropicTurn && !part.text) continue;
+      if (
+        typeof part.thoughtSignature === 'string' &&
+        part.thoughtSignature.length > 0 &&
+        isThoughtSignatureSentOnWire(part, authType, baseUrl)
+      ) {
+        signatureChars += part.thoughtSignature.length;
+      }
+    }
+  }
+  return signatureChars > 0 ? Math.ceil(signatureChars / CHARS_PER_TOKEN) : 0;
+}
+
 export class ChatCompressionService {
   async compress(
     chat: LlmChat,
@@ -977,7 +1029,6 @@ export class ChatCompressionService {
     // identity, and the post-compact image restoration block reads it
     // afterwards.
     let coldToolCallsFolded = Boolean(opts.repetitiveToolCalls);
-    let stripThoughtSignatures = false;
     let coldAuthType: AuthType | undefined = contentGeneratorConfig.authType;
     let coldBaseUrl: string | undefined = contentGeneratorConfig.baseUrl;
     const slimColdInput = (capText: boolean) =>
@@ -986,7 +1037,9 @@ export class ChatCompressionService {
           ? { maxTextChars: PAYLOAD_OVERFLOW_SIDE_QUERY_TEXT_CAP }
           : {}),
         stripUnsignedThoughts: true,
-        stripThoughtSignatures,
+        // Cold Anthropic summaries disable thinking. Apply the same stripping
+        // during candidate window checks and when sending the selected route.
+        stripThoughtSignatures: coldAuthType === AuthType.USE_ANTHROPIC,
         ...(coldAuthType !== undefined ? { targetAuthType: coldAuthType } : {}),
         ...(coldBaseUrl !== undefined ? { targetBaseUrl: coldBaseUrl } : {}),
         foldCompletedToolCalls: coldToolCallsFolded,
@@ -1008,21 +1061,7 @@ export class ChatCompressionService {
     let effectiveCompactionModel =
       config.getCompactionModel?.() ?? config.getModel();
     let compactionWarning: string | undefined;
-    // Shared estimate of the slimmed side-query payload (history + system
-    // instruction), memoized and lazy: the cache-sharing path must not pay
-    // for slimming. The compaction-model guard adds the output reserve as
-    // its third term; the budget clamp adds the directive — keeping the
-    // leading terms in one place so the two checks cannot drift.
-    let cachedColdInputEstimate: number | undefined;
-    const getColdInputEstimate = () =>
-      (cachedColdInputEstimate ??=
-        estimateContentTokens(
-          getColdInput().slimmedHistory,
-          slimmingConfig.imageTokenEstimate,
-          undefined,
-          coldAuthType,
-          coldBaseUrl,
-        ) + Math.ceil(systemInstruction.length / CHARS_PER_TOKEN));
+    const systemTokens = Math.ceil(systemInstruction.length / CHARS_PER_TOKEN);
     // Window of a distinct compaction model this guard keeps for the
     // side-query (issue #7960). Left unset when the side-query runs on the
     // main model, whose window `budgetWindow` then comes from below.
@@ -1070,12 +1109,16 @@ export class ChatCompressionService {
           coldAuthType = candidateAuthType;
           coldBaseUrl = candidateBaseUrl;
           coldInput = undefined;
-          cachedColdInputEstimate = undefined;
         }
         // Include the system prompt and the output reserve: providers check
         // prompt + max_tokens <= window, so all three terms count.
         const slimmedTokenEstimate =
-          getColdInputEstimate() + COMPACT_MAX_OUTPUT_TOKENS;
+          estimateContentTokens(
+            getColdInput().slimmedHistory,
+            slimmingConfig.imageTokenEstimate,
+          ) +
+          systemTokens +
+          COMPACT_MAX_OUTPUT_TOKENS;
         if (window && window > 0 && slimmedTokenEstimate > window) {
           compactionWarning =
             `Compaction model "${resolved.modelId}" context window ` +
@@ -1125,7 +1168,6 @@ export class ChatCompressionService {
       coldAuthType = compactionAuthType;
       coldBaseUrl = compactionBaseUrl;
       coldInput = undefined;
-      cachedColdInputEstimate = undefined;
     }
     let compactionRetryErrorCodes = contentGeneratorConfig.retryErrorCodes;
     if (resolvedCompactionModelConfig) {
@@ -1181,7 +1223,7 @@ export class ChatCompressionService {
     // describes the history it replaces.
     let coldInputReduced = false;
     const fixedColdTokens =
-      Math.ceil(systemInstruction.length / CHARS_PER_TOKEN) +
+      systemTokens +
       Math.ceil(COMPRESSION_REQUEST_DIRECTIVE.length / CHARS_PER_TOKEN);
     const estimateColdRequest = (history: Content[]) =>
       estimateContentTokens(
@@ -1553,25 +1595,6 @@ export class ChatCompressionService {
 
     if (!summaryResult) {
       abortSignal.throwIfAborted();
-      // DeepSeek Messages drops thinking with includeThoughts:false. A prior
-      // window check may have cached input for a different summary route.
-      const reasoningConfig = {
-        ...contentGeneratorConfig,
-        authType: contentGeneratorConfig.authType ?? AuthType.USE_ANTHROPIC,
-        baseUrl: resolveEffectiveBaseUrl(contentGeneratorConfig),
-      };
-      if (
-        sideQueryOnMainRoute &&
-        compactionAuthType === AuthType.USE_ANTHROPIC &&
-        isDeepSeekAnthropicRoute(
-          reasoningConfig,
-          resolveReasoningForModel(config, reasoningConfig)?.profile,
-        )
-      ) {
-        stripThoughtSignatures = true;
-        coldInput = undefined;
-        cachedColdInputEstimate = undefined;
-      }
       const slim = getColdInput();
       if (
         slim.stats.imagesStripped > 0 ||
@@ -2174,15 +2197,10 @@ export class ChatCompressionService {
         // restoration/temporal context, not the retained tail, a second time.
         newTokenCount += restorationTokenCount;
       } else {
-        // Both visible estimates use the active route's wire rules so the
-        // provider-reported system/tool remainder stays anchored on the same
-        // basis as originalHistoryTokenCount.
+        // Both visible estimates exclude opaque signatures on every route.
         const estimatedOriginalVisibleTokenCount = estimateContentTokens(
           curatedHistory,
           slimmingConfig.imageTokenEstimate,
-          undefined,
-          contentGeneratorConfig.authType,
-          contentGeneratorConfig.baseUrl,
         );
         // The recovery turn and the provider's system/tool remainder both
         // occupy the retry window, even when one is much larger than the other.
@@ -2191,22 +2209,41 @@ export class ChatCompressionService {
         const estimatedNewVisibleTokenCount = estimateContentTokens(
           retry?.history ?? extraHistory,
           slimmingConfig.imageTokenEstimate,
-          undefined,
-          contentGeneratorConfig.authType,
-          contentGeneratorConfig.baseUrl,
         );
         if (
           estimatedOriginalVisibleTokenCount > 0 &&
           estimatedNewVisibleTokenCount > 0
         ) {
-          const estimatedNonVisibleTokenCount = Math.max(
+          let estimatedNonVisibleTokenCount = Math.max(
             0,
             originalHistoryTokenCount - estimatedOriginalVisibleTokenCount,
           );
-          // Keep the API-reported system/tool/prompt remainder intact. The
-          // local estimator is only used for the visible conversation delta, so
-          // missing usage metadata cannot replace the authoritative total with
-          // a much smaller visible-history-only estimate.
+          // Only the summarized prefix is replaced. Its replayed signatures
+          // can explain the remainder only after allowing for the main
+          // request's system prompt and tool declarations.
+          const replacedSignatureTokens = estimateWireSignatureTokens(
+            sideQueryHistory,
+            config,
+            contentGeneratorConfig,
+          );
+          if (
+            replacedSignatureTokens > 0 &&
+            replacedSignatureTokens <= estimatedNonVisibleTokenCount
+          ) {
+            const generation = {
+              ...chat.getGenerationConfig?.(),
+              ...opts.requestGenerationConfig,
+            };
+            const fixedTokens =
+              estimateSystemInstructionTokens(generation.systemInstruction) +
+              estimateToolTokens(generation.tools);
+            if (
+              replacedSignatureTokens + fixedTokens <=
+              estimatedNonVisibleTokenCount
+            ) {
+              estimatedNonVisibleTokenCount -= replacedSignatureTokens;
+            }
+          }
           newTokenCount =
             estimatedNonVisibleTokenCount + estimatedNewVisibleTokenCount;
           canCalculateNewTokenCount = true;

@@ -21,6 +21,17 @@ vi.mock('../../utils/schemaConverter.js', () => ({
   convertSchema: vi.fn((schema: unknown) => schema),
 }));
 
+const { debugLogMock } = vi.hoisted(() => ({ debugLogMock: vi.fn() }));
+vi.mock('../../utils/debugLogger.js', () => ({
+  createDebugLogger: () => ({
+    isEnabled: () => false,
+    debug: debugLogMock,
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  }),
+}));
+
 import { convertSchema } from '../../utils/schemaConverter.js';
 import {
   AnthropicContentConverter,
@@ -1285,7 +1296,7 @@ describe('AnthropicContentConverter', () => {
       );
     });
 
-    it('preserves existing thinking blocks on tool-use assistant turns', () => {
+    it('preserves existing thinking text and clears signatures on DeepSeek tool-use assistant turns', () => {
       expect(
         secondOf(
           enableThinking,
@@ -1293,8 +1304,70 @@ describe('AnthropicContentConverter', () => {
           content('model', thought('Let me think', 'sig'), call('t1')),
           answer('t1'),
         ),
-      ).toEqual(assistant(think('Let me think', 'sig'), toolUse('t1')));
+      ).toEqual(assistant(think('Let me think', ''), toolUse('t1')));
     });
+
+    it('clears large DeepSeek signatures and reports only actual removals once per request', () => {
+      const foreignFernet = 'gAAAAAB' + 'x'.repeat(200_000);
+      const { messages } = convert(
+        [
+          userText('Q1'),
+          content('model', thought('', foreignFernet), call('t1')),
+          answer('t1'),
+          content('model', thought('', foreignFernet), { text: 'Done!' }),
+          userText('Q2'),
+          content('model', thought('', foreignFernet)),
+          userText('Q3'),
+        ],
+        enableThinking,
+      );
+      expect(messages[1]).toEqual(assistant(think('', ''), toolUse('t1')));
+      expect(messages[3]).toEqual(assistant(txt('Done!')));
+      // Thinking-only turn still keeps a non-empty block with cleared signature.
+      expect(messages[5]).toEqual(assistant(think('', '')));
+      expect(debugLogMock).toHaveBeenCalledTimes(1);
+      expect(debugLogMock).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'cleared 3 thinking signature(s), dropped 1 empty-text thinking block(s)',
+        ),
+      );
+    });
+
+    it('drops empty-text thinking on the latest plain-text assistant turn for DeepSeek thinking-on', () => {
+      const foreignFernet = 'gAAAAAB' + 'x'.repeat(20_000);
+      const { messages } = convert(
+        [
+          userText('Q1'),
+          content('model', thought('', foreignFernet), { text: 'Hello!' }),
+        ],
+        enableThinking,
+      );
+      expect(messages[1]).toEqual(assistant(txt('Hello!')));
+    });
+
+    it.each([enableThinking, { normalizeAssistantThinkingSignature: true }])(
+      'does not count retained thinking or filled signatures as removals with %o',
+      (options) => {
+        const { messages } = convert(
+          [
+            userText('Hi'),
+            content('model', thought('', 'sig')),
+            userText('Continue'),
+            content('model', thought('reasoning'), { text: 'ok' }),
+          ],
+          options,
+        );
+        expect(messages[1]).toEqual(assistant(think('', '')));
+        expect(messages[3]).toEqual(
+          assistant(think('reasoning', ''), txt('ok')),
+        );
+        expect(debugLogMock).toHaveBeenCalledWith(
+          expect.stringContaining(
+            'cleared 1 thinking signature(s), dropped 0 empty-text thinking block(s)',
+          ),
+        );
+      },
+    );
 
     it('does not modify user messages', () => {
       const { messages } = convert([userText('Hi')], enableThinking);
@@ -1420,9 +1493,9 @@ describe('AnthropicContentConverter', () => {
       ).toEqual(assistant(think('', ''), toolUse('t1')));
     });
 
-    it('preserves an existing compliant thinking block on a tool-use turn', () => {
-      // A thinking block with a real `signature` field is fully compliant —
-      // the injector must not duplicate it.
+    it('preserves an existing thinking block on a tool-use turn while clearing its signature for DeepSeek', () => {
+      // DeepSeek does not validate cryptographic thinking signatures, so the
+      // signature is normalized to '' and the injector does not duplicate it.
       expect(
         secondOf(
           enableThinking,
@@ -1430,7 +1503,7 @@ describe('AnthropicContentConverter', () => {
           content('model', thought('real thinking', 'real-sig'), call('t1')),
           answer('t1'),
         ),
-      ).toEqual(assistant(think('real thinking', 'real-sig'), toolUse('t1')));
+      ).toEqual(assistant(think('real thinking', ''), toolUse('t1')));
     });
 
     it('normalizes non-compliant thinking blocks (adds empty signature) on plain-text turns', () => {

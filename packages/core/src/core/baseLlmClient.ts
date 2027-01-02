@@ -123,7 +123,7 @@ export function isMainRoute(
  * bare string, a `Part`, a `Part[]` or a `Content`, so normalize by shape
  * before reusing the `contents` estimator.
  */
-function estimateSystemInstructionTokens(
+export function estimateSystemInstructionTokens(
   systemInstruction: GenerateContentConfig['systemInstruction'],
 ): number {
   if (!systemInstruction) return 0;
@@ -159,7 +159,9 @@ function estimateSystemInstructionTokens(
  * form of a declaration is JSON whichever provider format it is translated
  * to, so charge its serialized size at the same ratio as the other terms.
  */
-function estimateToolTokens(tools: Tool[] | undefined): number {
+export function estimateToolTokens(
+  tools: GenerateContentConfig['tools'],
+): number {
   if (!tools || tools.length === 0) return 0;
   return Math.ceil(JSON.stringify(tools).length / CHARS_PER_TOKEN);
 }
