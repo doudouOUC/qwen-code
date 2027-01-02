@@ -193,6 +193,16 @@ interface RefreshedPrOverride {
   baseObservedAt?: string;
 }
 
+interface PrefetchedRetargetState {
+  status: 'resolved' | 'failed';
+  source?: DaemonSessionPrInfo;
+  defaultBranch?: string;
+  baseRefName?: string;
+  headRefName?: string;
+  state?: DaemonSessionPrRetargetInfo['state'];
+  viewerCanUpdate?: boolean;
+}
+
 function resolveDisplayedPr(
   catalogPr: DaemonSessionPrInfo,
   override: RefreshedPrOverride | undefined,
@@ -244,6 +254,9 @@ function SessionPrDetailGroup({
   onRefreshPr,
   prActions,
   stackContext,
+  viewerCanRetarget,
+  retargetStatusUnverified,
+  onRetryRetargetVerify,
   onSendSyncFollowUp,
   refreshing,
   refreshError,
@@ -264,6 +277,9 @@ function SessionPrDetailGroup({
   onRefreshPr?: SessionDetailsContentProps['onRefreshPr'];
   prActions?: SessionPrActionHandlers;
   stackContext?: SessionPrStackRetargetContext;
+  viewerCanRetarget?: boolean;
+  retargetStatusUnverified?: boolean;
+  onRetryRetargetVerify?: () => void;
   onSendSyncFollowUp?: StackSyncFollowUpHandler;
   refreshing: boolean;
   refreshError?: { url: string; message: string };
@@ -356,6 +372,7 @@ function SessionPrDetailGroup({
     attention,
     prActions,
     stackContext,
+    viewerCanRetarget,
     onSendSyncFollowUp,
     readOnly,
     actionTabIndex,
@@ -644,7 +661,13 @@ function SessionPrDetailGroup({
           <PrAttentionSignalRow item={primaryItem} />
         </div>
       )}
-      <SessionPrStackHint stackContext={stackContext} prNumber={pr.number} />
+      <SessionPrStackHint
+        stackContext={stackContext}
+        prNumber={pr.number}
+        unverified={retargetStatusUnverified}
+        onRetryVerify={onRetryRetargetVerify}
+        actionTabIndex={actionTabIndex}
+      />
       <PrAttentionDetailList
         described={detailDescribed}
         className={styles.sessionDetailsPrAttention}
@@ -716,10 +739,14 @@ export function SessionDetailsContent({
     ) === true;
   const waitsForResolvedDefaultBranch =
     Boolean(prActions?.retarget?.getRetargetInfo) || workspaceRetargetAvailable;
-  const [stackDefaultBranchByPrUrl, setStackDefaultBranchByPrUrl] = useState<
-    Record<string, string>
+  const [retargetPrefetchByPrUrl, setRetargetPrefetchByPrUrl] = useState<
+    Record<string, PrefetchedRetargetState>
   >({});
+  const retargetPrefetchRef = useRef(retargetPrefetchByPrUrl);
+  retargetPrefetchRef.current = retargetPrefetchByPrUrl;
+  const [retargetPrefetchNonce, setRetargetPrefetchNonce] = useState(0);
   const requestedDefaultBranches = useRef(new Set<string>());
+  const retargetPrefetchGenRef = useRef(new Map<string, number>());
   const openPrConsole = useMemo(() => {
     if (onOpenPrConsole) return onOpenPrConsole;
     if (!prConsoleContextOpener) return undefined;
@@ -752,19 +779,63 @@ export function SessionDetailsContent({
     setRefreshingPrUrls(new Set());
     setRefreshError(undefined);
     setRefreshedPrOverrides({});
-    setStackDefaultBranchByPrUrl({});
+    setRetargetPrefetchByPrUrl({});
     requestedDefaultBranches.current = new Set();
+    retargetPrefetchGenRef.current = new Map();
   }, [session.sessionId]);
+  const invalidateRetargetPrefetch = useCallback((...urls: string[]) => {
+    const unique = [...new Set(urls.filter(Boolean))];
+    if (!unique.length) return;
+    for (const url of unique) {
+      if (retargetPrefetchRef.current[url]?.status !== 'resolved') {
+        requestedDefaultBranches.current.delete(url);
+      }
+      retargetPrefetchGenRef.current.set(
+        url,
+        (retargetPrefetchGenRef.current.get(url) ?? 0) + 1,
+      );
+    }
+    setRetargetPrefetchByPrUrl((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const url of unique) {
+        const entry = next[url];
+        if (entry?.status === 'resolved') {
+          next[url] = {
+            status: 'resolved',
+            defaultBranch: entry.defaultBranch,
+            viewerCanUpdate: entry.viewerCanUpdate,
+          };
+          changed = true;
+        } else if (entry) {
+          delete next[url];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+    setRetargetPrefetchNonce((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    if (!resetSignal) return;
+    const failedUrls = Object.entries(retargetPrefetchRef.current)
+      .filter(([, entry]) => entry.status === 'failed')
+      .map(([url]) => url);
+    if (!failedUrls.length) return;
+    invalidateRetargetPrefetch(...failedUrls);
+  }, [resetSignal, invalidateRetargetPrefetch]);
   useEffect(() => {
     const retargetGetter = prActions?.retarget?.getRetargetInfo;
     const workspaceClient = workspaceRuntime?.client;
     const requested = requestedDefaultBranches.current;
+    const genMap = retargetPrefetchGenRef.current;
     const candidates = new Map<string, DaemonSessionPrInfo>();
-    for (const candidate of session.prs ?? []) {
+    for (const catalogPr of session.prs ?? []) {
+      const candidate = resolveDisplayedPr(
+        catalogPr,
+        refreshedPrOverrides[catalogPr.url],
+      );
       candidates.set(candidate.url, candidate);
-    }
-    for (const override of Object.values(refreshedPrOverrides)) {
-      candidates.set(override.pr.url, override.pr);
     }
     for (const candidate of candidates.values()) {
       if (
@@ -802,23 +873,57 @@ export function SessionDetailsContent({
       }
       if (!promise) continue;
       requested.add(candidate.url);
+      const requestGen = (genMap.get(candidate.url) ?? 0) + 1;
+      genMap.set(candidate.url, requestGen);
       void promise
         .then((info) => {
-          if (requested !== requestedDefaultBranches.current) return;
-          const defaultBranch = info?.defaultBranch?.trim();
-          if (!defaultBranch) return;
-          setStackDefaultBranchByPrUrl((current) =>
-            current[candidate.url] === defaultBranch
-              ? current
-              : { ...current, [candidate.url]: defaultBranch },
-          );
+          if (
+            requested !== requestedDefaultBranches.current ||
+            genMap.get(candidate.url) !== requestGen
+          ) {
+            return;
+          }
+          const defaultBranch = info?.defaultBranch?.trim() || undefined;
+          const nextEntry: PrefetchedRetargetState = defaultBranch
+            ? {
+                status: 'resolved',
+                source: candidate,
+                defaultBranch,
+                ...(info.baseRefName?.trim()
+                  ? { baseRefName: info.baseRefName.trim() }
+                  : {}),
+                ...(info.headRefName?.trim()
+                  ? { headRefName: info.headRefName.trim() }
+                  : {}),
+                ...(info.state ? { state: info.state } : {}),
+                ...(info.viewerCanUpdate !== undefined
+                  ? { viewerCanUpdate: info.viewerCanUpdate }
+                  : {}),
+              }
+            : { status: 'failed' };
+          setRetargetPrefetchByPrUrl((current) => ({
+            ...current,
+            [candidate.url]: nextEntry,
+          }));
         })
-        .catch(() => requested.delete(candidate.url));
+        .catch(() => {
+          if (
+            requested !== requestedDefaultBranches.current ||
+            genMap.get(candidate.url) !== requestGen
+          ) {
+            return;
+          }
+          setRetargetPrefetchByPrUrl((current) => ({
+            ...current,
+            [candidate.url]: { status: 'failed' },
+          }));
+        });
     }
   }, [
     effectiveStackSessions,
     prActions,
     refreshedPrOverrides,
+    retargetPrefetchNonce,
     session,
     workspaceRetargetAvailable,
     workspaceRuntime,
@@ -843,8 +948,13 @@ export function SessionDetailsContent({
           : {}),
         ...(updatedPr.url !== catalogPr.url ? { [updatedPr.url]: entry } : {}),
       }));
+      // A newer mutation result supersedes any cached or in-flight live read,
+      // even when the new base/state matches the original catalog snapshot.
+      // Drop cached live PR fields and keep only the already-resolved
+      // default branch and viewer permission for the fresh result.
+      invalidateRetargetPrefetch(catalogPr.url, displayedPr.url, updatedPr.url);
     },
-    [],
+    [invalidateRetargetPrefetch],
   );
   const refreshPr = async (
     catalogPr: DaemonSessionPrInfo,
@@ -1085,47 +1195,101 @@ export function SessionDetailsContent({
   }: {
     catalogPr: DaemonSessionPrInfo;
     pr: DaemonSessionPrInfo;
-  }) => (
+  }) => {
+    const prefetched =
+      retargetPrefetchByPrUrl[pr.url] ?? retargetPrefetchByPrUrl[catalogPr.url];
+    let stackContext: SessionPrStackRetargetContext | undefined;
+    let retargetStatusUnverified = false;
+    let viewerCanRetarget: boolean | undefined;
+
+    if (prefetched?.status === 'resolved' && prefetched.defaultBranch) {
+      const { source } = prefetched;
+      const prUnchangedSincePrefetch =
+        source &&
+        pr.baseRefName === source.baseRefName &&
+        pr.headRefName === source.headRefName &&
+        pr.state === source.state &&
+        pr.activity?.observedAt === source.activity?.observedAt;
+      const effectivePrForStack: DaemonSessionPrInfo = prUnchangedSincePrefetch
+        ? {
+            ...pr,
+            ...(prefetched.baseRefName !== undefined
+              ? { baseRefName: prefetched.baseRefName }
+              : {}),
+            ...(prefetched.headRefName !== undefined
+              ? { headRefName: prefetched.headRefName }
+              : {}),
+            ...(prefetched.state !== undefined
+              ? { state: prefetched.state }
+              : {}),
+          }
+        : pr;
+      stackContext = deriveSessionPrStackRetargetContext(
+        effectiveStackSessions,
+        session,
+        effectivePrForStack,
+        { defaultBranch: prefetched.defaultBranch },
+      );
+      viewerCanRetarget = prefetched.viewerCanUpdate;
+    } else if (prefetched?.status === 'failed' && !isTerminalSessionPr(pr)) {
+      const probeContext = deriveSessionPrStackRetargetContext(
+        effectiveStackSessions,
+        session,
+        pr,
+        { defaultBranch: STACK_DEFAULT_BRANCH_PREFETCH_SENTINEL },
+      );
+      retargetStatusUnverified = Boolean(
+        probeContext.isStackedTarget ||
+          probeContext.retargetedAfterUpstreamMerge ||
+          probeContext.needsDefaultBranchResolution ||
+          isFallbackFeatureBranchName(pr.baseRefName),
+      );
+    } else if (!waitsForResolvedDefaultBranch) {
+      stackContext = deriveSessionPrStackRetargetContext(
+        effectiveStackSessions,
+        session,
+        pr,
+      );
+    }
+
     // Keyed by the catalog URL, not by group or position: a background
     // refresh that flips a PR between the active and terminal groups must
     // not change its identity, or React unmounts the row and drops the
     // keyboard focus sitting on it. The URL is already this component's
     // unique binding identity (refreshedPrOverrides is keyed by it), so a
     // hand-edited sidecar carrying duplicate PR numbers stays distinct.
-    <SessionPrDetailGroup
-      key={catalogPr.url}
-      session={session}
-      catalogPr={catalogPr}
-      pr={pr}
-      variant={variant}
-      readOnly={localDaemonPrContextDisabled}
-      disablePrActions={disablePrActions}
-      openPrLinks={openPrLinks}
-      onOpenPrConsole={openPrConsole}
-      onRefreshPr={onRefreshPr}
-      prActions={prActions}
-      stackContext={(() => {
-        const defaultBranch =
-          stackDefaultBranchByPrUrl[pr.url] ??
-          stackDefaultBranchByPrUrl[catalogPr.url];
-        if (!defaultBranch && waitsForResolvedDefaultBranch) return undefined;
-        return deriveSessionPrStackRetargetContext(
-          effectiveStackSessions,
-          session,
-          pr,
-          defaultBranch ? { defaultBranch } : undefined,
-        );
-      })()}
-      onSendSyncFollowUp={resolvedSendSyncFollowUp}
-      refreshing={refreshingPrUrls.has(pr.url)}
-      refreshError={refreshError}
-      actionTabIndex={actionTabIndex}
-      resetSignal={resetSignal}
-      onActionTriggered={onActionTriggered}
-      onRefreshClick={() => void refreshPr(catalogPr, pr)}
-      onPrUpdated={applyUpdatedPr}
-    />
-  );
+    return (
+      <SessionPrDetailGroup
+        key={catalogPr.url}
+        session={session}
+        catalogPr={catalogPr}
+        pr={pr}
+        variant={variant}
+        readOnly={localDaemonPrContextDisabled}
+        disablePrActions={disablePrActions}
+        openPrLinks={openPrLinks}
+        onOpenPrConsole={openPrConsole}
+        onRefreshPr={onRefreshPr}
+        prActions={prActions}
+        stackContext={stackContext}
+        viewerCanRetarget={viewerCanRetarget}
+        retargetStatusUnverified={retargetStatusUnverified}
+        onRetryRetargetVerify={
+          retargetStatusUnverified
+            ? () => invalidateRetargetPrefetch(catalogPr.url, pr.url)
+            : undefined
+        }
+        onSendSyncFollowUp={resolvedSendSyncFollowUp}
+        refreshing={refreshingPrUrls.has(pr.url)}
+        refreshError={refreshError}
+        actionTabIndex={actionTabIndex}
+        resetSignal={resetSignal}
+        onActionTriggered={onActionTriggered}
+        onRefreshClick={() => void refreshPr(catalogPr, pr)}
+        onPrUpdated={applyUpdatedPr}
+      />
+    );
+  };
 
   const sessionStatus = (
     <>

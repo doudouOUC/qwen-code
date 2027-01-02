@@ -132,36 +132,79 @@ and marked `NO_MANAGED_EQUIVALENT` in `capability-parity.ts`:
   - `deriveSessionPrStackRetargetContext(sessions, session, pr)` reuses
     `session-stack-lifecycle.ts` and `session-stack.ts` to derive:
     `isStackedTarget`, `needsRetargetAfterUpstreamMerge`,
-    `targetsOpenUpstreamPr`, `upstreamSession`, `upstreamPr`,
+    `retargetedAfterUpstreamMerge`, `targetsOpenUpstreamPr`,
+    `targetsNonDefaultBranch`, `upstreamSession`, `upstreamPr`,
     `recommendedBaseBranch`, `syncFollowUpPrompt`, and `downstreamOpenPrs`.
     Only PRs with a known upstream PR relationship are flagged as stacked; no
-    hard-coded default-branch name heuristic is used. The derivation accepts an
-    optional resolved repository default branch (string or options object) and
-    treats it as trunk, falling back to the shared name list only when no
-    default branch is available. Branch-name fallback matching honors the shared
-    trunk exclusion, deterministic tie-breaks, and explicit cleared dependency
-    marker rules (`dependsOnPrsUpdatedAt`), so ordinary PRs and explicitly
-    cleared stacks are never revived as stacked targets.
+    hard-coded default-branch name heuristic is used. When an open PR with
+    recorded stack provenance (`worktree.baseBranch` / `branch.baseBranch`, or
+    an explicit delivery `dependsOnPrs` edge) belongs to a merged upstream PR
+    and already targets that upstream PR's merged base branch (including
+    non-default release branches such as `release/1.2`) or the repository trunk,
+    derivation reports `retargetedAfterUpstreamMerge: true` with
+    `isStackedTarget: false` (preventing false `targetsNonDefaultBranch` cues
+    and suppressing the retarget button), even if the merged parent session's
+    worktree was already removed. Session-only `dependsOnSessionIds` edges,
+    cleared dependencies, cycles, cross-repo edges, and unrelated secondary PRs
+    are excluded. The derivation accepts an optional resolved repository
+    default branch (string or options object) and treats it as trunk, falling
+    back to the shared name list only when no default branch is available.
+    Branch-name fallback matching honors the shared trunk exclusion,
+    deterministic tie-breaks, and explicit cleared dependency marker rules
+    (`dependsOnPrsUpdatedAt`), so ordinary PRs and explicitly cleared stacks
+    are never revived as stacked targets. Worktree-derived provenance is
+    attributed only to the delivery PR whose head matches the session checkout
+    branch (even when the session lifecycle picked a newer sibling delivery as
+    its target), while a cleared PR dependency stays suppressed even when a
+    session dependency link and matching worktree base remain. A valid explicit
+    PR dependency still counts. With multiple deliveries, a missing head or
+    checkout branch cannot establish ownership. If the new base belongs to a
+    distinct open upstream PR, the popover and merge dialog identify that PR.
+    When the current base branch is itself owned by
+    a distinct, unambiguous merged stacked PR, the previous retarget is not
+    treated as complete: the green confirmation is suppressed and a pending
+    retarget warning is emitted toward that base-layer PR's merged destination
+    (keeping the merge guardrail and retarget action alive); ambiguous merged
+    base layers also block completion without guessing a destination. During
+    prefetch probing, confirmed stack provenance whose destination may be a
+    custom default trunk sets a probe-only `needsDefaultBranchResolution` flag
+    that counts as a stack relationship for lookup gating, while green
+    confirmation is only emitted after the default branch resolves.
   - Callers render stack cues only after the repository default branch is
     resolved when the daemon can provide it: session popovers prefetch
     `retarget-info` through retarget handlers or the workspace route only when
     `session_pr_retarget` is advertised (read-only GETs also run for read-only
-    and archived views), and suppress cues while the request is pending or
-    after it fails. Daemons without `session_pr_retarget` keep the degraded
-    session-sync path by falling back to shared trunk safety plus name-based
-    inference only for conventional feature branches (`feat/`, `fix/`, etc.),
-    so custom default branches such as `stable`, `production`, or `release/1.0`
-    are not misclassified as stack layers. When the resolved default branch is
-    known and a PR targets a different branch without any local upstream
-    session (cold catalog), derivation still emits a generic
-    `targetsNonDefaultBranch` relationship so the merge guardrail and popover
-    hint remain available. The decision console and right panel use
-    `decision.defaultBranch` with a `retarget-info` fallback under the same
-    gate, and suppress merged-upstream guardrails derived from branch-name
-    fallback when the default branch is unknown. Console/panel derivation
-    remembers recently observed workspace sessions (bounded LRU that ignores
-    PR-less entries) so an archived or evicted upstream session still
-    contributes its PR edge instead of silently dropping the merge guardrail.
+    and archived views), keeping cues quiet while pending. When prefetch
+    succeeds, the popover reuses the live `defaultBranch`, `baseRefName`,
+    `headRefName`, `state`, and `viewerCanUpdate` while the catalog snapshot
+    remains unchanged (reconciling stale bases and terminal states immediately
+    and hiding direct-only retarget buttons when `viewerCanUpdate === false`).
+    A successful mutation result supersedes cached and in-flight live fields
+    even when the updated base and state match the original catalog snapshot:
+    cached live PR fields are dropped, older requests are invalidated by
+    generation, and the repository default branch and viewer permission are
+    retained. A newer catalog observation also supersedes the live snapshot.
+    If prefetch fails or omits `defaultBranch` for a
+    stacked/retargeted/custom-trunk-verification PR (never for ordinary root
+    PRs), the popover renders an explicit unverified cue with an inline Retry
+    action (and auto-retries on popover reopen or PR refresh) while keeping
+    the retarget button hidden. Keyboard retry returns focus to the same PR
+    link. Closed and merged PRs show no retry action. Daemons without
+    `session_pr_retarget` keep the degraded session-sync path by falling back
+    to shared trunk safety plus name-based inference only for conventional
+    feature branches (`feat/`, `fix/`, etc.), so custom default branches such
+    as `stable`, `production`, or `release/1.0` are not misclassified as stack
+    layers. When the resolved default branch is known and a PR targets a
+    different branch without any local upstream session (cold catalog),
+    derivation still emits a generic `targetsNonDefaultBranch` relationship so
+    the merge guardrail and popover hint remain available. The decision console
+    and right panel use `decision.defaultBranch` with a `retarget-info`
+    fallback under the same gate, and suppress merged-upstream guardrails
+    derived from branch-name fallback when the default branch is unknown.
+    Console/panel derivation remembers recently observed workspace sessions
+    (bounded LRU that ignores PR-less entries) so an archived or evicted
+    upstream session still contributes its PR edge instead of silently dropping
+    the merge guardrail.
   - `sendStackSyncFollowUp` locates the target by workspace and session ID: the
     active session submits through the normal prompt flow, while other sessions
     call `/send` with the explicit target workspace (including cross-workspace
@@ -177,12 +220,25 @@ and marked `NO_MANAGED_EQUIVALENT` in `capability-parity.ts`:
     triggers extra session-list requests, while `session-pr-stack-context.ts`
     stays free of daemon-facing value imports for the managed-host bundle.
 - **`SessionPrStackHint.tsx` & `SessionPrActionControls.tsx`**:
-  - Renders compact upstream-merged / open-upstream cues when a known upstream
-    PR relationship exists, and a generic non-default-base cue when the
-    resolved default branch is known but the upstream session is unavailable
+  - Renders compact cues for known upstream PR relationships: amber
+    upstream-merged cue naming both the current base and recommended target
+    branch (`still targets <base> → retarget to <target>`), emerald
+    already-retargeted confirmation (`Upstream PR #<n> merged · retargeted to
+    <base>`), neutral open-upstream / generic non-default-base cues, and an
+    unverified cue with inline Retry when live `retarget-info` lookup fails
     (ordinary PRs targeting the default branch still return `null`).
-  - Conditionally exposes `Retarget…` only when stacked or awaiting retarget
-    (and either API retarget or session sync follow-up is available).
+  - Conditionally exposes `Retarget to <target>…` (when a merged upstream
+    yields a recommended base) or `Retarget…` only when stacked or awaiting
+    retarget, the PR is non-terminal, verification succeeded, and either direct
+    API retarget (`viewerCanUpdate !== false`) or an applicable session sync
+    path is available (session sync only when `needsRetargetAfterUpstreamMerge`
+    holds with an upstream PR and a valid recommended target; read-only
+    open-upstream PRs keep the informational hint but hide the button, and an
+    already-open dialog stays mounted to show its blocked state). Already-
+    retargeted PRs hide the button. Long target branch labels wrap inside the
+    available popover width with automatic height instead of overflowing
+    horizontally, and the button's accessible name/title includes both the PR
+    number and target branch.
   - Keeps the hover popover open while `RetargetPrDialog` is active via
     `data-web-shell-session-pr-action-open="true"`.
 - **`RetargetPrDialog.tsx`**:

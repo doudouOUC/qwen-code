@@ -270,7 +270,7 @@ describe('SessionDetailsContent & RetargetPrDialog stacked PR support', () => {
     await flushMicrotasks();
     expect(getRetargetInfo).toHaveBeenCalledWith(childPr);
   });
-  it('hides stack cues when retarget-info is pending or rejects', async () => {
+  it('hides stack cues while retarget-info is pending and surfaces unverified state without a CTA on reject', async () => {
     const { childPr, parent, child } = stackPair();
     const pending = Promise.withResolvers<DaemonSessionPrRetargetInfo>();
     const getRetargetInfo = vi.fn(() => pending.promise);
@@ -285,7 +285,10 @@ describe('SessionDetailsContent & RetargetPrDialog stacked PR support', () => {
     expect(cueOrCta()).toBeNull();
     await act(async () => pending.reject(new Error('denied')));
     await flushMicrotasks();
-    expect(cueOrCta()).toBeNull();
+    expect(
+      qh('[data-web-shell-session-pr-stack-hint="unverified"]'),
+    ).not.toBeNull();
+    expect(retargetFor(childPr.url)).toBeNull();
     expect(getRetargetInfo).toHaveBeenCalledWith(childPr);
   });
   it('adds zero stack hint or Retarget button for an ordinary PR targeting main', async () => {
@@ -517,6 +520,61 @@ describe('SessionDetailsContent & RetargetPrDialog stacked PR support', () => {
       qh('[data-web-shell-session-pr-action-feedback="success"]')?.textContent,
     ).toContain('#102');
   });
+  it('keeps the merge dialog warning when the retargeted base itself merged upstream', async () => {
+    const baseLayerPr = makePr({
+      number: 100,
+      url: 'https://github.com/QwenLM/qwen-code/pull/100',
+      state: 'merged',
+      headRefName: 'release/1.2',
+      baseRefName: 'main',
+    });
+    const parentPr = makePr({
+      number: 101,
+      url: 'https://github.com/QwenLM/qwen-code/pull/101',
+      state: 'merged',
+      headRefName: 'feat/parent',
+      baseRefName: 'release/1.2',
+    });
+    const childPr = makePr({
+      number: 102,
+      source: 'create',
+      headRefName: 'feat/child',
+      baseRefName: 'release/1.2',
+      dependsOnPrs: [{ number: 101, url: parentPr.url }],
+    });
+    const baseLayer = makeSession('s-base-merge', [baseLayerPr]);
+    const parent = makeSession('s-parent-merge', [parentPr]);
+    const child = makeSession('s-child-merge', [childPr]);
+    await renderDetails({
+      session: child,
+      label: 'Child session',
+      stackSessions: [baseLayer, parent, child],
+      prActions: {
+        merge: {
+          getMergeInfo: vi.fn(async () =>
+            makeMergeInfo({ baseRefName: 'release/1.2' }),
+          ),
+          merge: vi.fn(),
+          enableAutoMerge: vi.fn(),
+          disableAutoMerge: vi.fn(),
+        },
+        retarget: {
+          getRetargetInfo: vi.fn(async () =>
+            makeRetargetInfo({ baseRefName: 'release/1.2' }),
+          ),
+          retarget: vi.fn(),
+        },
+      },
+    });
+    await flushMicrotasks();
+    await click(qhBtn(`[data-web-shell-session-pr-merge="${childPr.url}"]`));
+    const stackWarn = q(
+      '[data-web-shell-merge-pr-stack-warning="upstream-merged"]',
+    );
+    expect(stackWarn).not.toBeNull();
+    expect(stackWarn?.textContent).toContain('#100');
+    expect(stackWarn?.textContent).toContain('release/1.2');
+  });
   it('completes an in-flight direct retarget when parent rerenders with changed stack context', async () => {
     const { childPr, parent, child } = stackPair();
     const pending = Promise.withResolvers<DaemonSessionPrRetargetResult>();
@@ -545,37 +603,42 @@ describe('SessionDetailsContent & RetargetPrDialog stacked PR support', () => {
       qh('[data-web-shell-session-pr-action-feedback="success"]')?.textContent,
     ).toContain('main');
   });
-  it('disables direct submission when GitHub reports viewerCanUpdate false', async () => {
+  it('disables direct submission when GitHub reports viewerCanUpdate false on dialog check', async () => {
     const { childPr, parent, child } = stackPair({ state: 'open' });
     const retarget = vi.fn();
+    const getRetargetInfo = vi
+      .fn()
+      .mockResolvedValueOnce(makeRetargetInfo({ viewerCanUpdate: true }))
+      .mockResolvedValueOnce(makeRetargetInfo({ viewerCanUpdate: false }));
     await renderStacked(parent, child, {
       prActions: {
         retarget: {
-          getRetargetInfo: vi.fn(async () =>
-            makeRetargetInfo({ viewerCanUpdate: false }),
-          ),
+          getRetargetInfo,
           retarget,
         },
       },
     });
     const retargetBtn = retargetFor(childPr.url);
-    await expect(retargetBtn).not.toBeNull();
+    expect(retargetBtn).not.toBeNull();
     await click(retargetBtn);
     expect(q('[data-web-shell-retarget-no-permission]')).not.toBeNull();
     const submitDirect = qBtn('[data-web-shell-retarget-submit-direct]');
     expect(submitDirect?.disabled).toBe(true);
     expect(retarget).not.toHaveBeenCalled();
   });
-  it('does not ask to sync onto an unrelated branch when live base already moved off upstream', async () => {
+  it('does not ask to sync onto an unrelated branch when live base moves off upstream before dialog opens', async () => {
     const { childPr, parent, child } = stackPair();
     const sendSync = vi.fn(async () => {});
-    const getRetargetInfo = vi.fn(async () =>
-      makeRetargetInfo({
-        baseRefName: 'main',
-        defaultBranch: 'main',
-        branches: ['main', 'aaa-unrelated', 'release/2.0'],
-      }),
-    );
+    const getRetargetInfo = vi
+      .fn()
+      .mockResolvedValueOnce(makeRetargetInfo({ baseRefName: 'feat/parent' }))
+      .mockResolvedValueOnce(
+        makeRetargetInfo({
+          baseRefName: 'main',
+          defaultBranch: 'main',
+          branches: ['main', 'aaa-unrelated', 'release/2.0'],
+        }),
+      );
     await renderStacked(parent, child, {
       prActions: {
         retarget: { getRetargetInfo, retarget: vi.fn() },

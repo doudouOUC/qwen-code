@@ -55,12 +55,21 @@ export const SESSION_STACK_MESSAGES_EN: Record<string, MessageEntry> = {
   'sidebar.stackSync.close': 'Close',
   'sidebar.sessionPrStackUpstreamMergedHint': (v) =>
     `Upstream PR #${v?.['number'] ?? ''} merged · still targets ${v?.['base'] ?? ''}`,
+  'sidebar.sessionPrStackUpstreamMergedRetargetHint': (v) =>
+    `Upstream PR #${v?.['number'] ?? ''} merged · still targets ${v?.['base'] ?? ''} → retarget to ${v?.['branch'] ?? ''}`,
+  'sidebar.sessionPrStackRetargetedHint': (v) =>
+    `Upstream PR #${v?.['number'] ?? ''} merged · retargeted to ${v?.['branch'] ?? ''}`,
+  'sidebar.sessionPrStackUnverifiedHint': 'Unable to confirm retarget status',
+  'sidebar.sessionPrStackRetry': 'Retry',
   'sidebar.sessionPrStackTargetsOpenUpstream': (v) =>
     `Targets open upstream PR #${v?.['number'] ?? ''} (${v?.['base'] ?? ''})`,
   'sidebar.sessionPrStackNonDefaultBaseHint': (v) =>
     `Targets non-default branch ${v?.['base'] ?? ''}`,
   'sidebar.sessionPrRetarget': 'Retarget…',
+  'sidebar.sessionPrRetargetTo': (v) => `Retarget to ${v?.['branch'] ?? ''}…`,
   'sidebar.sessionPrRetargetFor': (v) => `Retarget PR #${v?.['number'] ?? ''}`,
+  'sidebar.sessionPrRetargetForTo': (v) =>
+    `Retarget PR #${v?.['number'] ?? ''} to ${v?.['branch'] ?? ''}`,
   'sidebar.sessionPrRetargetTitle': (v) =>
     `Retarget PR #${v?.['number'] ?? ''}`,
   'sidebar.sessionPrRetargetDesc':
@@ -169,13 +178,23 @@ export const SESSION_STACK_MESSAGES_JA: Record<string, MessageEntry> = {
   'sidebar.stackSync.close': '閉じる',
   'sidebar.sessionPrStackUpstreamMergedHint': (v) =>
     `上流 PR #${v?.['number'] ?? ''} マージ済み · 現在の対象: ${v?.['base'] ?? ''}`,
+  'sidebar.sessionPrStackUpstreamMergedRetargetHint': (v) =>
+    `上流 PR #${v?.['number'] ?? ''} マージ済み · 現在の対象: ${v?.['base'] ?? ''} → ${v?.['branch'] ?? ''} へベース変更を推奨`,
+  'sidebar.sessionPrStackRetargetedHint': (v) =>
+    `上流 PR #${v?.['number'] ?? ''} マージ済み · ベースを ${v?.['branch'] ?? ''} に変更済み`,
+  'sidebar.sessionPrStackUnverifiedHint':
+    'ベース変更の状態を確認できませんでした',
+  'sidebar.sessionPrStackRetry': '再試行',
   'sidebar.sessionPrStackTargetsOpenUpstream': (v) =>
     `未マージの上流 PR #${v?.['number'] ?? ''} (${v?.['base'] ?? ''}) を対象にしています`,
   'sidebar.sessionPrStackNonDefaultBaseHint': (v) =>
     `デフォルト以外のブランチ ${v?.['base'] ?? ''} を対象にしています`,
   'sidebar.sessionPrRetarget': 'ベース変更…',
+  'sidebar.sessionPrRetargetTo': (v) => `${v?.['branch'] ?? ''} にベース変更…`,
   'sidebar.sessionPrRetargetFor': (v) =>
     `PR #${v?.['number'] ?? ''} のベース変更`,
+  'sidebar.sessionPrRetargetForTo': (v) =>
+    `PR #${v?.['number'] ?? ''} のベースを ${v?.['branch'] ?? ''} に変更`,
   'sidebar.sessionPrRetargetTitle': (v) =>
     `PR #${v?.['number'] ?? ''} のベースブランチを変更`,
   'sidebar.sessionPrRetargetDesc':
@@ -282,13 +301,22 @@ export const SESSION_STACK_MESSAGES_ZH: Record<string, MessageEntry> = {
   'sidebar.stackSync.close': '关闭',
   'sidebar.sessionPrStackUpstreamMergedHint': (v) =>
     `上游 PR #${v?.['number'] ?? ''} 已合入 · 当前仍指向 ${v?.['base'] ?? ''}`,
+  'sidebar.sessionPrStackUpstreamMergedRetargetHint': (v) =>
+    `上游 PR #${v?.['number'] ?? ''} 已合入 · 当前仍指向 ${v?.['base'] ?? ''} → 建议改目标分支至 ${v?.['branch'] ?? ''}`,
+  'sidebar.sessionPrStackRetargetedHint': (v) =>
+    `上游 PR #${v?.['number'] ?? ''} 已合入 · 已改目标分支至 ${v?.['branch'] ?? ''}`,
+  'sidebar.sessionPrStackUnverifiedHint': '无法确认目标分支状态',
+  'sidebar.sessionPrStackRetry': '重试',
   'sidebar.sessionPrStackTargetsOpenUpstream': (v) =>
     `目标为未合并的上游 PR #${v?.['number'] ?? ''}（${v?.['base'] ?? ''}）`,
   'sidebar.sessionPrStackNonDefaultBaseHint': (v) =>
     `目标分支为非默认分支 ${v?.['base'] ?? ''}`,
   'sidebar.sessionPrRetarget': '改目标分支…',
+  'sidebar.sessionPrRetargetTo': (v) => `改目标分支至 ${v?.['branch'] ?? ''}…`,
   'sidebar.sessionPrRetargetFor': (v) =>
     `修改 PR #${v?.['number'] ?? ''} 的目标分支`,
+  'sidebar.sessionPrRetargetForTo': (v) =>
+    `将 PR #${v?.['number'] ?? ''} 改目标分支至 ${v?.['branch'] ?? ''}`,
   'sidebar.sessionPrRetargetTitle': (v) =>
     `修改 PR #${v?.['number'] ?? ''} 的目标分支`,
   'sidebar.sessionPrRetargetDesc':
@@ -392,13 +420,22 @@ export const SESSION_STACK_MESSAGES_ZH_TW: Record<string, MessageEntry> = {
   'sidebar.stackSync.close': '關閉',
   'sidebar.sessionPrStackUpstreamMergedHint': (v) =>
     `上游 PR #${v?.['number'] ?? ''} 已合併 · 目前仍指向 ${v?.['base'] ?? ''}`,
+  'sidebar.sessionPrStackUpstreamMergedRetargetHint': (v) =>
+    `上游 PR #${v?.['number'] ?? ''} 已合併 · 目前仍指向 ${v?.['base'] ?? ''} → 建議改目標分支至 ${v?.['branch'] ?? ''}`,
+  'sidebar.sessionPrStackRetargetedHint': (v) =>
+    `上游 PR #${v?.['number'] ?? ''} 已合併 · 已改目標分支至 ${v?.['branch'] ?? ''}`,
+  'sidebar.sessionPrStackUnverifiedHint': '無法確認目標分支狀態',
+  'sidebar.sessionPrStackRetry': '重試',
   'sidebar.sessionPrStackTargetsOpenUpstream': (v) =>
     `目標為未合併的上游 PR #${v?.['number'] ?? ''}（${v?.['base'] ?? ''}）`,
   'sidebar.sessionPrStackNonDefaultBaseHint': (v) =>
     `目標分支為非預設分支 ${v?.['base'] ?? ''}`,
   'sidebar.sessionPrRetarget': '改目標分支…',
+  'sidebar.sessionPrRetargetTo': (v) => `改目標分支至 ${v?.['branch'] ?? ''}…`,
   'sidebar.sessionPrRetargetFor': (v) =>
     `修改 PR #${v?.['number'] ?? ''} 的目標分支`,
+  'sidebar.sessionPrRetargetForTo': (v) =>
+    `將 PR #${v?.['number'] ?? ''} 改目標分支至 ${v?.['branch'] ?? ''}`,
   'sidebar.sessionPrRetargetTitle': (v) =>
     `修改 PR #${v?.['number'] ?? ''} 的目標分支`,
   'sidebar.sessionPrRetargetDesc':
@@ -506,13 +543,24 @@ export const SESSION_STACK_MESSAGES_RU: Record<string, MessageEntry> = {
   'sidebar.stackSync.close': 'Закрыть',
   'sidebar.sessionPrStackUpstreamMergedHint': (v) =>
     `Верхний PR #${v?.['number'] ?? ''} слит · текущая база ${v?.['base'] ?? ''}`,
+  'sidebar.sessionPrStackUpstreamMergedRetargetHint': (v) =>
+    `Верхний PR #${v?.['number'] ?? ''} слит · текущая база ${v?.['base'] ?? ''} → смените базу на ${v?.['branch'] ?? ''}`,
+  'sidebar.sessionPrStackRetargetedHint': (v) =>
+    `Верхний PR #${v?.['number'] ?? ''} слит · база уже изменена на ${v?.['branch'] ?? ''}`,
+  'sidebar.sessionPrStackUnverifiedHint':
+    'Не удалось подтвердить статус смены базы',
+  'sidebar.sessionPrStackRetry': 'Повторить',
   'sidebar.sessionPrStackTargetsOpenUpstream': (v) =>
     `Нацелен на открытый верхний PR #${v?.['number'] ?? ''} (${v?.['base'] ?? ''})`,
   'sidebar.sessionPrStackNonDefaultBaseHint': (v) =>
     `Нацелен на ветку не по умолчанию ${v?.['base'] ?? ''}`,
   'sidebar.sessionPrRetarget': 'Сменить базу…',
+  'sidebar.sessionPrRetargetTo': (v) =>
+    `Сменить базу на ${v?.['branch'] ?? ''}…`,
   'sidebar.sessionPrRetargetFor': (v) =>
     `Сменить базу для PR #${v?.['number'] ?? ''}`,
+  'sidebar.sessionPrRetargetForTo': (v) =>
+    `Сменить базу PR #${v?.['number'] ?? ''} на ${v?.['branch'] ?? ''}`,
   'sidebar.sessionPrRetargetTitle': (v) =>
     `Сменить базу PR #${v?.['number'] ?? ''}`,
   'sidebar.sessionPrRetargetDesc':
@@ -622,13 +670,23 @@ export const SESSION_STACK_MESSAGES_AR: Record<string, MessageEntry> = {
   'sidebar.stackSync.close': 'إغلاق',
   'sidebar.sessionPrStackUpstreamMergedHint': (v) =>
     `تم دمج PR المنبع #${v?.['number'] ?? ''} · ما زال يستهدف ${v?.['base'] ?? ''}`,
+  'sidebar.sessionPrStackUpstreamMergedRetargetHint': (v) =>
+    `تم دمج PR المنبع #${v?.['number'] ?? ''} · ما زال يستهدف ${v?.['base'] ?? ''} → غيّر الأساس إلى ${v?.['branch'] ?? ''}`,
+  'sidebar.sessionPrStackRetargetedHint': (v) =>
+    `تم دمج PR المنبع #${v?.['number'] ?? ''} · تم تغيير الأساس إلى ${v?.['branch'] ?? ''}`,
+  'sidebar.sessionPrStackUnverifiedHint': 'تعذر تأكيد حالة تغيير فرع الأساس',
+  'sidebar.sessionPrStackRetry': 'إعادة المحاولة',
   'sidebar.sessionPrStackTargetsOpenUpstream': (v) =>
     `يستهدف PR منبع مفتوح #${v?.['number'] ?? ''} (${v?.['base'] ?? ''})`,
   'sidebar.sessionPrStackNonDefaultBaseHint': (v) =>
     `يستهدف فرعًا غير الفرع الافتراضي ${v?.['base'] ?? ''}`,
   'sidebar.sessionPrRetarget': 'تغيير الأساس…',
+  'sidebar.sessionPrRetargetTo': (v) =>
+    `تغيير الأساس إلى ${v?.['branch'] ?? ''}…`,
   'sidebar.sessionPrRetargetFor': (v) =>
     `تغيير فرع الأساس لـ PR #${v?.['number'] ?? ''}`,
+  'sidebar.sessionPrRetargetForTo': (v) =>
+    `تغيير الأساس لـ PR #${v?.['number'] ?? ''} إلى ${v?.['branch'] ?? ''}`,
   'sidebar.sessionPrRetargetTitle': (v) =>
     `تغيير فرع الأساس لـ PR #${v?.['number'] ?? ''}`,
   'sidebar.sessionPrRetargetDesc':

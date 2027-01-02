@@ -28,6 +28,7 @@ import {
 } from './session-pr-actions';
 import {
   formatPrMergeSuccess,
+  isValidTargetBranchName,
   type SessionPrStackRetargetContext,
   type StackSyncFollowUpHandler,
 } from './session-pr-stack-context';
@@ -47,6 +48,7 @@ export interface SessionPrRowActionsProps {
   attention: PrAttentionState;
   prActions?: SessionPrActionHandlers;
   stackContext?: SessionPrStackRetargetContext;
+  viewerCanRetarget?: boolean;
   onSendSyncFollowUp?: StackSyncFollowUpHandler;
   readOnly?: boolean;
   actionTabIndex?: number;
@@ -79,6 +81,7 @@ export function useSessionPrRowActions({
   attention,
   prActions,
   stackContext,
+  viewerCanRetarget,
   onSendSyncFollowUp,
   readOnly = false,
   actionTabIndex,
@@ -144,13 +147,38 @@ export function useSessionPrRowActions({
   const mergeActions = prActions?.merge;
   const hasMergeAction = Boolean(mergeActions);
   const retargetActions = prActions?.retarget;
-  const hasRetargetCapability =
-    Boolean(retargetActions) || Boolean(sessionId && onSendSyncFollowUp);
+  const recommendedRetargetBranch =
+    stackContext?.needsRetargetAfterUpstreamMerge &&
+    stackContext.recommendedBaseBranch?.trim()
+      ? stackContext.recommendedBaseBranch.trim()
+      : undefined;
+  const canDirectRetarget =
+    Boolean(retargetActions) && viewerCanRetarget !== false;
+  const canSessionSyncRetarget = Boolean(
+    sessionId &&
+      onSendSyncFollowUp &&
+      stackContext?.needsRetargetAfterUpstreamMerge &&
+      stackContext.upstreamPr &&
+      recommendedRetargetBranch &&
+      isValidTargetBranchName(recommendedRetargetBranch),
+  );
+  const hasRetargetCapability = canDirectRetarget || canSessionSyncRetarget;
   const isStackedForRetarget = Boolean(
     stackContext?.needsRetargetAfterUpstreamMerge ||
       stackContext?.isStackedTarget,
   );
   const showRetarget = isStackedForRetarget && hasRetargetCapability;
+  const retargetLabel = recommendedRetargetBranch
+    ? t('sidebar.sessionPrRetargetTo', {
+        branch: recommendedRetargetBranch,
+      })
+    : t('sidebar.sessionPrRetarget');
+  const retargetAccessibleLabel = recommendedRetargetBranch
+    ? t('sidebar.sessionPrRetargetForTo', {
+        number: pr.number,
+        branch: recommendedRetargetBranch,
+      })
+    : t('sidebar.sessionPrRetargetFor', { number: pr.number });
   const enabled =
     !readOnly &&
     (hasBranchUpdateAction ||
@@ -269,19 +297,22 @@ export function useSessionPrRowActions({
               size="sm"
               tabIndex={actionTabIndex}
               disabled={updatingBranch}
-              aria-label={t('sidebar.sessionPrRetargetFor', {
-                number: pr.number,
-              })}
-              title={t('sidebar.sessionPrRetargetFor', { number: pr.number })}
-              className="h-7 gap-1.5 px-2 text-xs max-md:min-h-11"
+              aria-label={retargetAccessibleLabel}
+              title={retargetAccessibleLabel}
+              className="h-auto min-h-7 max-w-full min-w-0 shrink items-start gap-1.5 whitespace-normal px-2 py-1 text-left text-xs max-md:min-h-11"
               data-web-shell-session-pr-retarget={pr.url}
               onClick={(event) => {
                 event.stopPropagation();
                 setRetargetDialogOpen(true);
               }}
             >
-              <GitBranchIcon className="size-3.5" aria-hidden="true" />
-              <span>{t('sidebar.sessionPrRetarget')}</span>
+              <GitBranchIcon
+                className="mt-0.5 size-3.5 shrink-0"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {retargetLabel}
+              </span>
             </Button>
           )}
           {showMerge && (
@@ -524,7 +555,7 @@ export function useSessionPrRowActions({
         />
       )}
 
-      {hasRetargetCapability && (
+      {(hasRetargetCapability || retargetDialogOpen) && (
         <RetargetPrDialog
           open={retargetDialogOpen}
           onOpenChange={setRetargetDialogOpen}

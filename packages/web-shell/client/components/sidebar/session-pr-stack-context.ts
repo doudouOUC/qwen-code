@@ -157,6 +157,14 @@ export interface SessionPrStackRetargetContext {
   upstreamPr?: StackPrInfo;
   lifecycle?: StackLifecycle;
   needsRetargetAfterUpstreamMerge: boolean;
+  retargetedAfterUpstreamMerge?: boolean;
+  /**
+   * Probe-only signal: stack provenance is confirmed, but confirming whether
+   * the PR already targets the right base requires resolving the repository
+   * default branch (e.g. a custom trunk or a base that may itself be a
+   * merged stack layer). Never renders a green confirmation before resolution.
+   */
+  needsDefaultBranchResolution?: boolean;
   targetsOpenUpstreamPr: boolean;
   targetsNonDefaultBranch?: boolean;
   recommendedBaseBranch?: string;
@@ -167,7 +175,12 @@ export interface SessionPrStackRetargetContext {
 export function hasStackRelationship(
   context: SessionPrStackRetargetContext | undefined,
 ): boolean {
-  return Boolean(context?.isStackedTarget || context?.downstreamOpenPrs.length);
+  return Boolean(
+    context?.isStackedTarget ||
+      context?.retargetedAfterUpstreamMerge ||
+      context?.needsDefaultBranchResolution ||
+      context?.downstreamOpenPrs.length,
+  );
 }
 
 export function formatPrMergeSuccess(
@@ -242,6 +255,75 @@ export function isSameStackBranchRef(
   );
 }
 
+function findUniqueUpstreamPrByBranch(
+  patchedSessions: readonly StackSession[],
+  session: DaemonSessionSummary,
+  targetBranch: string,
+  prRepo: string | undefined,
+  isTrunkBranch: (value: string | undefined) => boolean,
+): {
+  upstreamSession?: StackSession;
+  upstreamPr?: StackPrInfo;
+  candidates: StackSession[];
+} {
+  const handoffs = collectHandedOffPrs(patchedSessions);
+  const candidateSessions = patchedSessions.filter(
+    (candidate) =>
+      candidate.sessionId !== session.sessionId &&
+      candidate.workspaceCwd === session.workspaceCwd,
+  );
+  const conflictingSnapshots = conflictingBranchUpstreamSnapshots(
+    candidateSessions,
+    targetBranch,
+    prRepo,
+    handoffs,
+  );
+  const matches: Array<{ session: StackSession; pr: StackPrInfo }> = [];
+  const candidates: StackSession[] = [];
+  for (const candidate of candidateSessions) {
+    for (const candidatePr of candidate.prs ?? []) {
+      if (
+        !isDelivery(candidatePr) ||
+        handoffs.isHandedOffPr(candidate, candidatePr)
+      ) {
+        continue;
+      }
+      const candidateHead = normalizedStackBranch(candidatePr.headRefName);
+      if (
+        !candidateHead ||
+        candidateHead !== targetBranch ||
+        isTrunkBranch(candidateHead)
+      ) {
+        continue;
+      }
+      if (prRepo && prRepoKey(candidatePr) !== prRepo) continue;
+      matches.push({
+        session: candidate,
+        pr: candidatePr as StackPrInfo,
+      });
+      if (!candidates.some((item) => item.sessionId === candidate.sessionId)) {
+        candidates.push(candidate);
+      }
+    }
+  }
+  if (
+    !conflictingSnapshots &&
+    matches.length > 0 &&
+    matches[0]!.pr.state !== 'closed' &&
+    !conflictingUpstreamPrs(matches.map(({ pr }) => pr))
+  ) {
+    const match = matches.reduce((a, b) =>
+      a.session.sessionId < b.session.sessionId ? a : b,
+    );
+    return {
+      upstreamSession: match.session,
+      upstreamPr: match.pr,
+      candidates,
+    };
+  }
+  return { candidates };
+}
+
 /**
  * Derives stack retargeting signals for one displayed PR inside a session
  * popover or merge dialog using existing stack-lifecycle rules.
@@ -306,12 +388,7 @@ export function deriveSessionPrStackRetargetContext(
     }
   }
 
-  if (
-    isTerminal ||
-    !isDelivery(displayedPr) ||
-    baseIsResolvedTrunk ||
-    unresolvedFallbackBaseMightBeTrunk
-  ) {
+  if (isTerminal || !isDelivery(displayedPr)) {
     return {
       isStackedTarget: false,
       ...(baseRefName ? { baseRefName } : {}),
@@ -331,97 +408,359 @@ export function deriveSessionPrStackRetargetContext(
     : [...sessions, patchedSession];
 
   const lifecycle = deriveStackLifecycle(patchedSessions, patchedSession);
-  const lifecycleAppliesToThisPr =
+  const lifecycleTargetMatchesPr =
     lifecycle !== undefined &&
     (lifecycle.targetPr === undefined ||
       lifecycle.targetPr.number === displayedPr.number);
+
+  const normalizedBase = normalizedStackBranch(baseRefName);
+  const sessionCreationBase =
+    normalizedStackBranch(session.worktree?.baseBranch) ??
+    normalizedStackBranch(session.branch?.baseBranch);
+  const sessionOwnBranch =
+    normalizedStackBranch(session.worktree?.branch) ??
+    normalizedStackBranch(session.branch?.name);
+  const isUpstreamTrunk = (value: string | undefined) =>
+    isPrefetchProbe ? isStackTrunkBranch(value) : isTrunkBranch(value);
+  const branchInferenceSuppressed =
+    stackBranchInferenceSuppressed(patchedSession);
+  const explicitCheckoutMatch =
+    sessionOwnBranch !== undefined &&
+    headRefName !== undefined &&
+    isSameStackBranchRef(headRefName, sessionOwnBranch);
+  const matchesSessionCheckout =
+    sessionOwnBranch && headRefName
+      ? explicitCheckoutMatch
+      : patchedSession.prs?.filter(isDelivery).length === 1;
+
+  // A worktree-derived edge belongs to the delivery PR that owns the session's
+  // checkout branch. `deriveStackLifecycle` may pick a newer sibling delivery
+  // as its targetPr, so gate worktree provenance on the head/checkout match
+  // and let the matching delivery still resolve against the same upstream.
+  const lifecycleUpstreamBranch =
+    normalizedStackBranch(lifecycle?.upstream?.worktree?.branch) ??
+    normalizedStackBranch(lifecycle?.upstream?.branch?.name) ??
+    normalizedStackBranch(lifecycle?.upstreamPr?.headRefName);
+  const lifecycleIsWorktreeDerived =
+    lifecycle !== undefined &&
+    !lifecycle.dependencyOnly &&
+    lifecycleUpstreamBranch !== undefined &&
+    isSameStackBranchRef(sessionCreationBase, lifecycleUpstreamBranch) &&
+    !isSameStackBranchRef(normalizedBase, lifecycleUpstreamBranch);
+  const lifecycleEdgeAppliesToPr =
+    lifecycle !== undefined &&
+    (lifecycleTargetMatchesPr
+      ? !lifecycleIsWorktreeDerived || matchesSessionCheckout
+      : lifecycleIsWorktreeDerived && matchesSessionCheckout);
+
+  let upstreamSession: StackSession | undefined =
+    lifecycleEdgeAppliesToPr && lifecycle ? lifecycle.upstream : undefined;
+  let upstreamPr: StackPrInfo | undefined =
+    lifecycleEdgeAppliesToPr && lifecycle ? lifecycle.upstreamPr : undefined;
+
+  // When a merged parent session's worktree was removed or switched back to
+  // trunk, `deriveStackLifecycle` cannot match `worktree.branch` on the parent
+  // anymore even though its merged PR binding still records `headRefName`.
+  // Resolve that merged upstream PR from this session's recorded creation base
+  // under the same conflict, handoff, cycle, and cleared-dependency guards.
+  let creationBaseUpstreamSession: StackSession | undefined;
+  let creationBaseUpstreamPr: StackPrInfo | undefined;
+  let creationBaseCandidates: StackSession[] = [];
+  const creationBaseAppliesToDisplayedPr =
+    !upstreamPr &&
+    sessionCreationBase !== undefined &&
+    sessionCreationBase !== normalizedBase &&
+    !isUpstreamTrunk(sessionCreationBase) &&
+    (normalizedDefaultBranch !== undefined ||
+      isFallbackFeatureBranchName(sessionCreationBase)) &&
+    !branchInferenceSuppressed &&
+    matchesSessionCheckout &&
+    (lifecycle === undefined ||
+      lifecycleTargetMatchesPr ||
+      explicitCheckoutMatch);
+  if (creationBaseAppliesToDisplayedPr) {
+    const handoffs = collectHandedOffPrs(patchedSessions);
+    if (!handoffs.isHandedOffBaseBranch(patchedSession, sessionCreationBase)) {
+      const matched = findUniqueUpstreamPrByBranch(
+        patchedSessions,
+        session,
+        sessionCreationBase,
+        prRepo,
+        isUpstreamTrunk,
+      );
+      creationBaseUpstreamSession = matched.upstreamSession;
+      creationBaseUpstreamPr = matched.upstreamPr;
+      creationBaseCandidates = matched.candidates;
+    }
+  }
+
+  const retargetCheckSession = upstreamSession ?? creationBaseUpstreamSession;
+  const retargetCheckPr = upstreamPr ?? creationBaseUpstreamPr;
+  const retargetCheckHead = normalizedStackBranch(retargetCheckPr?.headRefName);
+  const retargetCheckMergedBase = normalizedStackBranch(
+    retargetCheckPr?.baseRefName,
+  );
+  const retargetCheckRepoMatches =
+    prRepo !== undefined &&
+    retargetCheckPr !== undefined &&
+    prRepoKey(retargetCheckPr) === prRepo;
+  const upstreamPrIdentity = retargetCheckPr
+    ? prBindingIdentity(retargetCheckPr)
+    : undefined;
+  const explicitDependsOnUpstream =
+    upstreamPrIdentity !== undefined &&
+    Array.isArray(displayedPr.dependsOnPrs) &&
+    displayedPr.dependsOnPrs.some(
+      (ref) => prBindingIdentity(ref)?.url === upstreamPrIdentity.url,
+    );
+  const creationBaseProvidesStackProvenance =
+    !branchInferenceSuppressed &&
+    matchesSessionCheckout &&
+    isSameStackBranchRef(sessionCreationBase, retargetCheckHead);
+  const hasRetargetProvenance =
+    (lifecycleEdgeAppliesToPr &&
+      lifecycle !== undefined &&
+      (!lifecycle.dependencyOnly ||
+        creationBaseProvidesStackProvenance ||
+        explicitDependsOnUpstream)) ||
+    creationBaseUpstreamPr !== undefined;
+  const retargetCheckHeadIsNonTrunk =
+    retargetCheckHead !== undefined &&
+    !isUpstreamTrunk(retargetCheckHead) &&
+    (normalizedDefaultBranch !== undefined ||
+      isFallbackFeatureBranchName(retargetCheckHead));
+  const baseIsEffectiveTrunk =
+    baseIsResolvedTrunk ||
+    (isPrefetchProbe && isStackTrunkBranch(normalizedBase));
+
+  // If the current base branch is itself owned by a merged stacked PR, the
+  // previous retarget (onto that base) is no longer complete. Resolve a
+  // distinct, unambiguous merged upstream of the base so the popover, merge
+  // dialog, and retarget action warn toward the next destination instead of
+  // showing a green retargeted confirmation.
+  let baseLayerUpstreamSession: StackSession | undefined;
+  let baseLayerUpstreamPr: StackPrInfo | undefined;
+  let baseLayerCandidates: StackSession[] = [];
+  if (
+    !baseIsEffectiveTrunk &&
+    normalizedBase !== undefined &&
+    (!branchInferenceSuppressed || explicitDependsOnUpstream)
+  ) {
+    const matched = findUniqueUpstreamPrByBranch(
+      patchedSessions,
+      session,
+      normalizedBase,
+      prRepo,
+      isUpstreamTrunk,
+    );
+    baseLayerUpstreamSession = matched.upstreamSession;
+    baseLayerUpstreamPr = matched.upstreamPr;
+    baseLayerCandidates = matched.candidates;
+  }
+  const retargetCheckPrIdentity = retargetCheckPr
+    ? (prBindingIdentity(retargetCheckPr)?.url ?? retargetCheckPr.url)
+    : undefined;
+  const baseLayerUpstreamPrIdentity = baseLayerUpstreamPr
+    ? (prBindingIdentity(baseLayerUpstreamPr)?.url ?? baseLayerUpstreamPr.url)
+    : undefined;
+  const baseLayerMergedDestination = normalizedStackBranch(
+    baseLayerUpstreamPr?.baseRefName,
+  );
+  const baseLayerUpstreamIsDistinct =
+    baseLayerUpstreamPr !== undefined &&
+    baseLayerUpstreamPrIdentity !== undefined &&
+    baseLayerUpstreamPrIdentity !== retargetCheckPrIdentity &&
+    baseLayerUpstreamPr.number !== displayedPr.number;
+  const baseLayerRetargetDestinationValid =
+    baseLayerUpstreamPr !== undefined &&
+    baseLayerMergedDestination !== undefined &&
+    baseLayerMergedDestination !== normalizedBase &&
+    baseLayerMergedDestination !== normalizedStackBranch(headRefName) &&
+    branchRefToken(baseLayerUpstreamPr.baseRefName) !== '';
+  const baseLayerCandidateCycleFree =
+    baseLayerCandidates.length > 0
+      ? !baseLayerCandidates.some((candidate) =>
+          upstreamChainCycles(patchedSessions, patchedSession, candidate),
+        )
+      : baseLayerUpstreamSession !== undefined &&
+        !upstreamChainCycles(
+          patchedSessions,
+          patchedSession,
+          baseLayerUpstreamSession,
+        );
+  const baseLayerRetargetApplies = Boolean(
+    !baseIsEffectiveTrunk &&
+      normalizedBase !== undefined &&
+      baseLayerUpstreamSession &&
+      baseLayerUpstreamPr &&
+      baseLayerUpstreamIsDistinct &&
+      baseLayerUpstreamPr.state === 'merged' &&
+      baseLayerRetargetDestinationValid &&
+      prRepo !== undefined &&
+      prRepoKey(baseLayerUpstreamPr) === prRepo &&
+      baseLayerCandidateCycleFree,
+  );
+  const baseLayerConflictBlocksCompletion = Boolean(
+    !baseIsEffectiveTrunk &&
+      normalizedBase !== undefined &&
+      baseLayerCandidates.length > 0 &&
+      !baseLayerUpstreamPr &&
+      baseLayerCandidates.some((candidate) =>
+        (candidate.prs ?? []).some(
+          (candidatePr) =>
+            isDelivery(candidatePr) &&
+            candidatePr.state === 'merged' &&
+            normalizedStackBranch(candidatePr.headRefName) === normalizedBase &&
+            normalizedStackBranch(candidatePr.baseRefName) !== normalizedBase &&
+            (prRepo === undefined || prRepoKey(candidatePr) === prRepo),
+        ),
+      ),
+  );
+  const baseLayerBlocksRetargetCompletion =
+    baseLayerRetargetApplies || baseLayerConflictBlocksCompletion;
+
+  const baseMatchesMergedDestination =
+    normalizedBase !== undefined &&
+    (retargetCheckMergedBase !== undefined
+      ? normalizedBase === retargetCheckMergedBase || baseIsEffectiveTrunk
+      : baseIsEffectiveTrunk);
+  const retargetCheckBlockedByCycle =
+    creationBaseCandidates.length > 0
+      ? creationBaseCandidates.some((candidate) =>
+          upstreamChainCycles(patchedSessions, patchedSession, candidate),
+        )
+      : retargetCheckSession !== undefined &&
+        upstreamChainCycles(
+          patchedSessions,
+          patchedSession,
+          retargetCheckSession,
+        );
+  const retargetCheckPassesExceptBase = Boolean(
+    hasRetargetProvenance &&
+      retargetCheckSession &&
+      retargetCheckPr?.state === 'merged' &&
+      retargetCheckRepoMatches &&
+      retargetCheckHeadIsNonTrunk &&
+      normalizedBase !== undefined &&
+      retargetCheckHead !== normalizedBase &&
+      !isSameStackBranchRef(headRefName, normalizedBase) &&
+      !retargetCheckBlockedByCycle,
+  );
+  const reachedDestination =
+    retargetCheckPassesExceptBase && baseMatchesMergedDestination;
+  // An explicit dependency can still name the previous, merged layer.
+  // Keep the merge warning for the open PR that owns the current base.
+  const targetsOpenBaseLayer =
+    reachedDestination &&
+    baseLayerUpstreamIsDistinct &&
+    baseLayerUpstreamPr?.state === 'open' &&
+    baseLayerMergedDestination !== normalizedBase;
+  const retargetedAfterUpstreamMerge =
+    reachedDestination &&
+    !targetsOpenBaseLayer &&
+    !baseLayerBlocksRetargetCompletion;
+  const baseCouldBeUnknownDefaultBranch =
+    isPrefetchProbe &&
+    normalizedBase !== undefined &&
+    !baseIsEffectiveTrunk &&
+    !isFallbackFeatureBranchName(normalizedBase);
+  const needsDefaultBranchResolution = Boolean(
+    baseCouldBeUnknownDefaultBranch &&
+      !retargetedAfterUpstreamMerge &&
+      !baseLayerRetargetApplies &&
+      ((retargetCheckPassesExceptBase && !baseMatchesMergedDestination) ||
+        baseLayerConflictBlocksCompletion),
+  );
+  if (retargetedAfterUpstreamMerge && !upstreamPr) {
+    upstreamSession = creationBaseUpstreamSession;
+    upstreamPr = creationBaseUpstreamPr;
+  }
+
+  const lifecycleUpstreamPrMatches = (
+    candidate: StackPrInfo | undefined,
+  ): boolean =>
+    candidate === undefined ||
+    lifecycle?.upstreamPr === undefined ||
+    (prBindingIdentity(lifecycle.upstreamPr)?.url ??
+      lifecycle.upstreamPr.url) ===
+      (prBindingIdentity(candidate)?.url ?? candidate.url);
+  const lifecycleMatchesUpstream =
+    lifecycleEdgeAppliesToPr &&
+    lifecycleTargetMatchesPr &&
+    lifecycle !== undefined &&
+    (upstreamSession === undefined ||
+      lifecycle.upstream.sessionId === upstreamSession.sessionId) &&
+    lifecycleUpstreamPrMatches(upstreamPr);
+
+  if (baseIsResolvedTrunk || unresolvedFallbackBaseMightBeTrunk) {
+    return {
+      isStackedTarget: false,
+      ...(baseRefName ? { baseRefName } : {}),
+      ...(retargetedAfterUpstreamMerge && upstreamSession
+        ? { upstreamSession }
+        : {}),
+      ...(retargetedAfterUpstreamMerge && upstreamPr ? { upstreamPr } : {}),
+      ...(retargetedAfterUpstreamMerge && lifecycleMatchesUpstream && lifecycle
+        ? { lifecycle }
+        : {}),
+      needsRetargetAfterUpstreamMerge: false,
+      ...(retargetedAfterUpstreamMerge
+        ? { retargetedAfterUpstreamMerge: true }
+        : {}),
+      targetsOpenUpstreamPr: false,
+      downstreamOpenPrs,
+    };
+  }
+
   const pendingLifecycleRetarget =
-    lifecycleAppliesToThisPr && lifecycle?.state === 'upstream-merged-retarget'
+    lifecycleEdgeAppliesToPr &&
+    lifecycleTargetMatchesPr &&
+    lifecycle?.state === 'upstream-merged-retarget'
       ? pendingRetarget(patchedSessions, patchedSession)
       : undefined;
   const pendingMatchesDisplayed =
     pendingLifecycleRetarget?.targetPr?.number === displayedPr.number;
   const lifecycleRetargetBlocked =
-    lifecycleAppliesToThisPr &&
+    lifecycleEdgeAppliesToPr &&
+    lifecycleTargetMatchesPr &&
     lifecycle?.state === 'upstream-merged-retarget' &&
     !pendingMatchesDisplayed;
-
-  let upstreamSession = lifecycleAppliesToThisPr
-    ? lifecycle.upstream
-    : undefined;
-  let upstreamPr: StackPrInfo | undefined = lifecycleAppliesToThisPr
-    ? lifecycle.upstreamPr
-    : undefined;
 
   // Match an open or merged upstream PR in the same workspace by branch name
   // only when lifecycle did not cover this displayed PR, so the lifecycle
   // verdict for an explicit dependency edge is never contradicted. The
   // fallback must also honor the shared trunk exclusion and explicit-cleared
   // dependency marker rules instead of inventing a stack edge from names.
-  const normalizedBase = normalizedStackBranch(baseRefName);
   const branchInferenceAllowed =
     normalizedBase !== undefined &&
     !isTrunkBranch(normalizedBase) &&
-    !stackBranchInferenceSuppressed(patchedSession);
-  const fallbackCandidates: StackSession[] = [];
-  if (!lifecycleAppliesToThisPr && !upstreamPr && branchInferenceAllowed) {
-    const handoffs = collectHandedOffPrs(patchedSessions);
-    const candidateSessions = patchedSessions.filter(
-      (candidate) =>
-        candidate.sessionId !== session.sessionId &&
-        candidate.workspaceCwd === session.workspaceCwd,
-    );
-    const conflictingSnapshots = conflictingBranchUpstreamSnapshots(
-      candidateSessions as StackSession[],
+    !branchInferenceSuppressed;
+  let fallbackCandidates: StackSession[] = [];
+  if (!lifecycleTargetMatchesPr && !upstreamPr && branchInferenceAllowed) {
+    const matched = findUniqueUpstreamPrByBranch(
+      patchedSessions,
+      session,
       normalizedBase,
       prRepo,
-      handoffs,
+      isTrunkBranch,
     );
-    const matches: Array<{ session: StackSession; pr: StackPrInfo }> = [];
-    for (const candidate of candidateSessions) {
-      for (const candidatePr of candidate.prs ?? []) {
-        if (
-          !isDelivery(candidatePr) ||
-          handoffs.isHandedOffPr(candidate, candidatePr)
-        ) {
-          continue;
-        }
-        const candidateHead = normalizedStackBranch(candidatePr.headRefName);
-        if (
-          !candidateHead ||
-          candidateHead !== normalizedBase ||
-          isTrunkBranch(candidateHead)
-        ) {
-          continue;
-        }
-        if (prRepo && prRepoKey(candidatePr) !== prRepo) continue;
-        const stackCandidate = candidate as StackSession;
-        matches.push({
-          session: stackCandidate,
-          pr: candidatePr as StackPrInfo,
-        });
-        if (
-          !fallbackCandidates.some(
-            (item) => item.sessionId === stackCandidate.sessionId,
-          )
-        ) {
-          fallbackCandidates.push(stackCandidate);
-        }
-      }
-    }
-    if (
-      !conflictingSnapshots &&
-      matches.length > 0 &&
-      matches[0]!.pr.state !== 'closed' &&
-      !conflictingUpstreamPrs(matches.map(({ pr }) => pr))
-    ) {
-      const match = matches.reduce((a, b) =>
-        a.session.sessionId < b.session.sessionId ? a : b,
-      );
-      upstreamSession = match.session;
-      upstreamPr = match.pr;
+    fallbackCandidates = matched.candidates;
+    if (matched.upstreamSession && matched.upstreamPr) {
+      upstreamSession = matched.upstreamSession;
+      upstreamPr = matched.upstreamPr;
     }
   }
+  if (baseLayerRetargetApplies || targetsOpenBaseLayer) {
+    upstreamSession = baseLayerUpstreamSession;
+    upstreamPr = baseLayerUpstreamPr;
+  }
+  const lifecycleMatchesFinalUpstream =
+    lifecycleEdgeAppliesToPr &&
+    lifecycleTargetMatchesPr &&
+    lifecycle !== undefined &&
+    (upstreamSession === undefined ||
+      lifecycle.upstream.sessionId === upstreamSession.sessionId) &&
+    lifecycleUpstreamPrMatches(upstreamPr);
 
   const baseIsTrunk = isTrunkBranch(normalizedBase);
   const upstreamHead = normalizedStackBranch(upstreamPr?.headRefName);
@@ -447,7 +786,7 @@ export function deriveSessionPrStackRetargetContext(
     upstreamChainCycles(patchedSessions, patchedSession, candidate),
   );
   const fallbackRetargetAllowed =
-    !lifecycleAppliesToThisPr &&
+    !lifecycleTargetMatchesPr &&
     upstreamPr?.state === 'merged' &&
     upstreamHeadMatchesBase &&
     upstreamRepoMatches &&
@@ -455,9 +794,10 @@ export function deriveSessionPrStackRetargetContext(
     upstreamSession !== undefined &&
     !fallbackRetargetBlockedByCycle;
   const needsRetargetAfterUpstreamMerge =
-    !retargetTargetIsOwnHead &&
-    !lifecycleRetargetBlocked &&
-    (pendingMatchesDisplayed || fallbackRetargetAllowed);
+    baseLayerRetargetApplies ||
+    (!retargetTargetIsOwnHead &&
+      !lifecycleRetargetBlocked &&
+      (pendingMatchesDisplayed || fallbackRetargetAllowed));
 
   const targetsOpenUpstreamPr =
     !needsRetargetAfterUpstreamMerge &&
@@ -469,6 +809,7 @@ export function deriveSessionPrStackRetargetContext(
 
   const targetsNonDefaultBranch =
     !needsRetargetAfterUpstreamMerge &&
+    !retargetedAfterUpstreamMerge &&
     !targetsOpenUpstreamPr &&
     normalizedDefaultBranch !== undefined &&
     !isPrefetchProbe &&
@@ -480,15 +821,18 @@ export function deriveSessionPrStackRetargetContext(
     targetsOpenUpstreamPr ||
     targetsNonDefaultBranch;
 
-  const recommendedBaseBranch = needsRetargetAfterUpstreamMerge
-    ? pendingLifecycleRetarget && pendingMatchesDisplayed
-      ? pendingLifecycleRetarget.to
-      : mergedRetargetBase
-    : undefined;
+  const recommendedBaseBranch = baseLayerRetargetApplies
+    ? baseLayerMergedDestination
+    : needsRetargetAfterUpstreamMerge
+      ? pendingLifecycleRetarget && pendingMatchesDisplayed
+        ? pendingLifecycleRetarget.to
+        : mergedRetargetBase
+      : undefined;
 
   let syncFollowUpPrompt: string | undefined;
   if (
     needsRetargetAfterUpstreamMerge &&
+    !baseLayerRetargetApplies &&
     pendingMatchesDisplayed &&
     pendingLifecycleRetarget
   ) {
@@ -509,8 +853,14 @@ export function deriveSessionPrStackRetargetContext(
     ...(baseRefName ? { baseRefName } : {}),
     ...(upstreamSession ? { upstreamSession } : {}),
     ...(upstreamPr ? { upstreamPr } : {}),
-    ...(lifecycleAppliesToThisPr && lifecycle ? { lifecycle } : {}),
+    ...(lifecycleMatchesFinalUpstream && lifecycle ? { lifecycle } : {}),
     needsRetargetAfterUpstreamMerge,
+    ...(retargetedAfterUpstreamMerge
+      ? { retargetedAfterUpstreamMerge: true }
+      : {}),
+    ...(needsDefaultBranchResolution
+      ? { needsDefaultBranchResolution: true }
+      : {}),
     targetsOpenUpstreamPr,
     ...(targetsNonDefaultBranch ? { targetsNonDefaultBranch: true } : {}),
     ...(recommendedBaseBranch ? { recommendedBaseBranch } : {}),
