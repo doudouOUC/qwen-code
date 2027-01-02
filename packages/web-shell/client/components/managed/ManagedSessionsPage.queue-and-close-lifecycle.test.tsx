@@ -397,6 +397,15 @@ describe('ManagedSessionsPage cancelled queue and close lifecycle consistency', 
       const submit = vi
         .fn<NonNullable<ManagedAgentProvider['lifecycle']>['submit']>()
         .mockResolvedValue(lifecycleOp('running', undefined, 'op-close-2'));
+      const query = vi.fn(async (_sessionId: string, operationId: string) => {
+        if (operationId !== 'op-close-2')
+          return lifecycleOp(status, 'workspace_close_identity_unverified');
+        currentSummary = makeSummary({
+          lifecycleStatus: 'closed',
+          recovery: nonActiveRecovery(),
+        });
+        return lifecycleOp('completed', undefined, operationId);
+      });
       const confirmReattach = vi.fn(async () => {
         currentSummary = closing(false);
         return {
@@ -409,11 +418,7 @@ describe('ManagedSessionsPage cancelled queue and close lifecycle consistency', 
       const provider = makeProvider(() => currentSummary, {
         lifecycle: {
           submit,
-          query: vi
-            .fn()
-            .mockResolvedValue(
-              lifecycleOp(status, 'workspace_close_identity_unverified'),
-            ),
+          query,
           unarchive: vi.fn(),
         },
         recovery: {
@@ -441,6 +446,22 @@ describe('ManagedSessionsPage cancelled queue and close lifecycle consistency', 
 
       expect(confirmReattach).toHaveBeenCalledTimes(1);
       expect(submit).toHaveBeenCalledTimes(status === 'failed' ? 1 : 0);
+      if (status === 'failed') {
+        await vi.waitFor(
+          () =>
+            expect(query).toHaveBeenCalledWith(
+              's1',
+              'op-close-2',
+              expect.anything(),
+            ),
+          { timeout: 5_000 },
+        );
+        await act(async () => flush(20));
+        expect(
+          container.querySelector('[data-managed-lifecycle-status]'),
+        ).toBeNull();
+        expect(container.textContent).toContain('Closed · read only');
+      }
       expect(
         container.querySelector('[data-web-shell-external-reattach-success]')
           ?.textContent,

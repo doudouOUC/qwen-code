@@ -666,6 +666,10 @@ describe('ManagedExternalReattachBanner resilience', () => {
       recovery: makeRecovery({ reasonCode: 'session_not_active' }),
       onConfirmReattach,
     });
+    expect(
+      host.querySelector('[data-web-shell-external-reattach-banner]')
+        ?.textContent,
+    ).toContain('cannot finish closing');
     await act(async () => {
       host
         .querySelector<HTMLButtonElement>(
@@ -673,6 +677,9 @@ describe('ManagedExternalReattachBanner resilience', () => {
         )!
         .click();
     });
+    expect(
+      portalContainer.querySelector('[data-slot="dialog-title"]')?.textContent,
+    ).toBe('Confirm device restart');
     await act(async () => {
       portalContainer
         .querySelector<HTMLButtonElement>(
@@ -698,6 +705,46 @@ describe('ManagedExternalReattachBanner resilience', () => {
     expect(success?.textContent).toContain('this Session can finish closing');
     expect(success?.textContent).not.toContain('attach a new Worker');
   });
+
+  it.each([
+    ['recovery_blocked', 'Use or close the Session as usual'],
+    ['session_not_active', 'this Session can close without a confirmation'],
+  ])(
+    'explains a Worker that still runs to a %s session',
+    async (reasonCode, expected) => {
+      await renderBanner({
+        recovery: makeRecovery({ reasonCode }),
+        onConfirmReattach: vi
+          .fn()
+          .mockRejectedValue(
+            new JavaManagedAgentHttpError(
+              409,
+              'external_owner_recovery_worker_running',
+              'Running',
+            ),
+          ),
+      });
+      await act(async () => {
+        host
+          .querySelector<HTMLButtonElement>(
+            '[data-web-shell-external-reattach-trigger]',
+          )!
+          .click();
+      });
+      await act(async () => {
+        portalContainer
+          .querySelector<HTMLButtonElement>(
+            '[data-web-shell-external-reattach-confirm]',
+          )!
+          .click();
+      });
+      expect(
+        portalContainer.querySelector(
+          '[data-web-shell-external-reattach-error]',
+        )?.textContent,
+      ).toContain(expected);
+    },
+  );
 
   it.each([
     ['403', new JavaManagedAgentHttpError(403, 'forbidden', 'Forbidden')],

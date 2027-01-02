@@ -32,6 +32,8 @@ import com.alibaba.qwen.code.runtimebroker.service.RuntimeBrokerService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -368,8 +370,9 @@ class SessionLifecycleCoordinatorTest {
         }
     }
 
-    @Test
-    void aWorkerThatForgotItsRuntimeBlocksTheCloseAsAnUnverifiedIdentity() {
+    @ParameterizedTest
+    @ValueSource(ints = {404, 502})
+    void onlyAWorkerThatForgotItsRuntimeBlocksTheCloseAsAnUnverifiedIdentity(int status) {
         var store = Mockito.mock(com.alibaba.qwen.code.managedagent.contracts.session.AgentStateStore.class);
         var session = Mockito.mock(StoreModels.SessionRecord.class);
         var workspace = new com.alibaba.qwen.code.runtimebroker.managedworkspace.ContextBinding(
@@ -385,8 +388,8 @@ class SessionLifecycleCoordinatorTest {
         var warmer = Mockito.mock(RuntimeWarmer.class);
         Mockito.when(warmer.supportsWorkspaceClose(workspace)).thenReturn(true);
         Mockito.when(warmer.closeWorkspace("tenant", "session")).thenReturn(CompletableFuture.failedFuture(
-                new com.alibaba.qwen.code.runtimebroker.RuntimeBrokerException(404, "managed_runtime_incompatible",
-                        "Managed Runtime attest request failed (HTTP 404).", false)));
+                new com.alibaba.qwen.code.runtimebroker.RuntimeBrokerException(status, "managed_runtime_incompatible",
+                        "Managed Runtime attest request failed (HTTP " + status + ").", false)));
         var relay = Mockito.mock(JdbcChildResultRelayStore.class);
         Mockito.when(relay.findLiveScopes("tenant", "session")).thenReturn(List.of());
         var coordinator = new SessionLifecycleCoordinator(store, Mockito.mock(JdbcManagedSessionStore.class),
@@ -395,9 +398,13 @@ class SessionLifecycleCoordinatorTest {
         coordinator.setWorkspaceLifecycleStore(lifecycle);
         try {
             coordinator.dispatch("tenant", "session", "operation");
-            Mockito.verify(store).blockLifecycleOperation(Mockito.eq("tenant"), Mockito.eq("session"),
-                    Mockito.eq("operation"), Mockito.anyString(), Mockito.eq(1L),
-                    Mockito.eq("workspace_close_identity_unverified"), Mockito.anyLong(), Mockito.eq(false));
+            Mockito.verify(store, Mockito.times(status == 404 ? 1 : 0)).blockLifecycleOperation(
+                    Mockito.eq("tenant"), Mockito.eq("session"), Mockito.eq("operation"), Mockito.anyString(),
+                    Mockito.eq(1L), Mockito.eq("workspace_close_identity_unverified"), Mockito.anyLong(),
+                    Mockito.eq(false));
+            Mockito.verify(store, Mockito.times(status == 404 ? 0 : 1)).retryOperation(
+                    Mockito.eq("tenant"), Mockito.eq("session"), Mockito.eq("operation"), Mockito.anyString(),
+                    Mockito.eq(1L), Mockito.anyLong());
         } finally {
             coordinator.stopRenewals();
         }

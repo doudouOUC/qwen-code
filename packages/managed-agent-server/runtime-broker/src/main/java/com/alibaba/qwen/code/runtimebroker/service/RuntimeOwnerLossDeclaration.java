@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -105,11 +106,9 @@ public final class RuntimeOwnerLossDeclaration implements ExternalOwnerLossDecla
     }
 
     private boolean isStalled(RuntimeBindingRecord binding) {
-        return canProveLoss(binding) && switch (binding.getState()) {
-            case RECOVERY_BLOCKED, LOST -> true;
-            case DRAINING -> !binding.hasLiveOperationAt(clock.instant());
-            default -> false;
-        };
+        return canProveLoss(binding) && !binding.hasLiveOperationAt(clock.instant())
+                && Set.of(RuntimeBindingRecord.State.RECOVERY_BLOCKED, RuntimeBindingRecord.State.LOST,
+                        RuntimeBindingRecord.State.DRAINING).contains(binding.getState());
     }
 
     private static boolean canProveLoss(RuntimeBindingRecord binding) {
@@ -150,7 +149,7 @@ public final class RuntimeOwnerLossDeclaration implements ExternalOwnerLossDecla
         if (targets == null || targets.isEmpty()) {
             return List.of();
         }
-        requireNoRunningWorker(targets);
+        List<BindingTarget> silent = withoutRunningWorkers(targets);
         // Claims are reentrant for the same owner. Concurrent confirmations on
         // one broker must not share or release each other's operation leases.
         String owner = DigestUtils.sha256Hex(brokerOwnerId + ":" + UUID.randomUUID());
@@ -158,7 +157,7 @@ public final class RuntimeOwnerLossDeclaration implements ExternalOwnerLossDecla
         List<RuntimeBindingRecord> pending = new ArrayList<>();
         List<ClearedBinding> cleared = new ArrayList<>();
         try {
-            for (BindingTarget target : targets) {
+            for (BindingTarget target : silent) {
                 if (target == null || target.bindingId() == null) {
                     continue;
                 }
@@ -211,23 +210,35 @@ public final class RuntimeOwnerLossDeclaration implements ExternalOwnerLossDecla
         }
     }
 
-    /** Only an explicit answer refuses: a computer that is switched off cannot answer. */
-    private void requireNoRunningWorker(List<BindingTarget> targets) {
-        List<CompletableFuture<Boolean>> answers = new ArrayList<>();
+    /**
+     * Leaves out every binding whose Worker says that it runs, such as the one of a Session that waits for the same
+     * directory. Only an explicit answer counts: a computer that is switched off cannot answer.
+     */
+    private List<BindingTarget> withoutRunningWorkers(List<BindingTarget> targets) {
+        Map<BindingTarget, CompletableFuture<Boolean>> answers = new LinkedHashMap<>();
+        boolean working = false;
         for (BindingTarget target : targets) {
             RuntimeBindingRecord binding = target == null || target.bindingId() == null
                     ? null : bindingRepository.findById(target.bindingId());
             if (binding != null && binding.getGeneration() == target.generation()
                     && binding.isActive() && !binding.hasStoppedWriters()) {
-                answers.add(RuntimeBrokerSupport.safeStage(() -> provisioner.isRunning(binding)).toCompletableFuture()
+                working |= binding.hasLiveOperationAt(clock.instant());
+                answers.put(target, RuntimeBrokerSupport.safeStage(() -> provisioner.isRunning(binding))
+                        .toCompletableFuture()
                         .completeOnTimeout(false, WORKER_ASK_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
                         .exceptionally(error -> false));
             }
         }
-        if (answers.stream().anyMatch(CompletableFuture::join)) {
+        List<BindingTarget> silent = targets.stream()
+                .filter(target -> !answers.containsKey(target) || !answers.get(target).join()).toList();
+        if (silent.isEmpty()) {
+            if (working) {
+                throw busy();
+            }
             throw conflict("external_owner_recovery_worker_running",
                     "The original External Worker still runs; close the Session instead.");
         }
+        return silent;
     }
 
     private static void requireRecoverable(RuntimeBindingRecord binding) {

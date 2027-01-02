@@ -107,6 +107,8 @@ export const MANAGED_RECOVERY_MESSAGES_EN = {
     'An active or unsettled execution still exists. The server fenced the old binding and refused silent replay—wait for or resolve the active execution instead of retrying.',
   'managed.recovery.externalReattach.error.workerRunning':
     'The original Worker is still running, so nothing was changed. Use or close the Session as usual, or stop that Worker first.',
+  'managed.recovery.externalReattach.error.workerRunningClosing':
+    'The original Worker is still running, so nothing was changed. While that Worker runs, this Session can close without a confirmation. If the close does not finish, stop that Worker and confirm again.',
   'managed.recovery.externalReattach.error.unavailable':
     'Owner self-recovery is not available for this Session or Workspace.',
   'managed.recovery.externalReattach.error.draining':
@@ -241,6 +243,8 @@ export const MANAGED_RECOVERY_MESSAGES_JA: Record<
     '実行中または未確定の実行が残っています。サーバーは古いバインディングを隔離し、暗黙の再実行を拒否しました。再試行せず、その実行の完了または解決を待ってください。',
   'managed.recovery.externalReattach.error.workerRunning':
     '元の Worker がまだ動作しているため、何も変更していません。通常どおりセッションを使用またはクローズするか、先にその Worker を停止してください。',
+  'managed.recovery.externalReattach.error.workerRunningClosing':
+    '元の Worker がまだ動作しているため、何も変更していません。その Worker が動作している間は、確定しなくてもこのセッションをクローズできます。クローズが完了しない場合は、その Worker を停止してからもう一度確定してください。',
   'managed.recovery.externalReattach.error.unavailable':
     'このセッションまたはワークスペースでは所有者によるセルフ復旧を利用できません。',
   'managed.recovery.externalReattach.error.draining':
@@ -365,6 +369,8 @@ export const MANAGED_RECOVERY_MESSAGES_ZH: Record<
     '当前存在活跃或未落定的执行，服务端已围栏旧绑定并拒绝静默重放。请先处理或等待该执行落定，不要盲目重试。',
   'managed.recovery.externalReattach.error.workerRunning':
     '原 Worker 仍在运行，因此未做任何更改。请照常使用或关闭会话，或先停止该 Worker。',
+  'managed.recovery.externalReattach.error.workerRunningClosing':
+    '原 Worker 仍在运行，因此未做任何更改。该 Worker 运行期间，此会话无需确认即可关闭。如果关闭一直没有完成，请停止该 Worker 后再次确认。',
   'managed.recovery.externalReattach.error.unavailable':
     '当前会话或工作区不可使用归属者自助恢复。',
   'managed.recovery.externalReattach.error.draining':
@@ -490,6 +496,8 @@ const MANAGED_RECOVERY_MESSAGES_ZH_TW: Record<
     '目前存在活躍或未落定的執行，服務端已圍欄舊綁定並拒絕靜默重放。請先處理或等待該執行落定，不要盲目重試。',
   'managed.recovery.externalReattach.error.workerRunning':
     '原 Worker 仍在執行，因此未做任何變更。請照常使用或關閉工作階段，或先停止該 Worker。',
+  'managed.recovery.externalReattach.error.workerRunningClosing':
+    '原 Worker 仍在執行，因此未做任何變更。該 Worker 執行期間，此工作階段無需確認即可關閉。如果關閉一直沒有完成，請停止該 Worker 後再次確認。',
   'managed.recovery.externalReattach.error.unavailable':
     '目前會話或工作區無法使用歸屬者自助恢復。',
   'managed.recovery.externalReattach.error.draining':
@@ -630,6 +638,8 @@ export const MANAGED_RECOVERY_MESSAGES_RU: Record<
     'Обнаружено активное или неподтверждённое выполнение. Сервер изолировал старую привязку и отклонил скрытый повтор — дождитесь завершения или обработайте его, не повторяя запрос вслепую.',
   'managed.recovery.externalReattach.error.workerRunning':
     'Исходный Worker всё ещё работает, поэтому ничего не изменено. Используйте или закройте сеанс как обычно либо сначала остановите этот Worker.',
+  'managed.recovery.externalReattach.error.workerRunningClosing':
+    'Исходный Worker всё ещё работает, поэтому ничего не изменено. Пока этот Worker работает, сеанс можно закрыть без подтверждения. Если закрытие не завершается, остановите этот Worker и подтвердите ещё раз.',
   'managed.recovery.externalReattach.error.unavailable':
     'Самостоятельное восстановление владельцем недоступно для этой сессии или рабочего пространства.',
   'managed.recovery.externalReattach.error.draining':
@@ -762,6 +772,8 @@ export const MANAGED_RECOVERY_MESSAGES_AR: Record<
     'لا يزال هناك تنفيذ نشط أو غير محسوم. عزل الخادم الارتباط القديم ورفض الإعادة الصامتة — انتظر حسم التنفيذ أو عالجه بدلاً من إعادة المحاولة.',
   'managed.recovery.externalReattach.error.workerRunning':
     'لا تزال عملية Worker الأصلية قيد التشغيل، لذلك لم يتغير شيء. استخدم الجلسة أو أغلقها كالمعتاد، أو أوقف عملية Worker تلك أولًا.',
+  'managed.recovery.externalReattach.error.workerRunningClosing':
+    'لا تزال عملية Worker الأصلية قيد التشغيل، لذلك لم يتغير شيء. ما دامت عملية Worker تلك تعمل، يمكن إغلاق هذه الجلسة دون تأكيد. إذا لم يكتمل الإغلاق، فأوقف عملية Worker تلك ثم أكّد مرة أخرى.',
   'managed.recovery.externalReattach.error.unavailable':
     'الاسترداد الذاتي للمالك غير متاح لهذه الجلسة أو مساحة العمل.',
   'managed.recovery.externalReattach.error.draining':
