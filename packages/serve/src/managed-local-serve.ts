@@ -376,6 +376,12 @@ export function managedLocalJavaEnvironment(
       'qwen.managed-agent.runtime-broker.web-terminal': true,
       'qwen.managed-agent.runtime-broker.external-user-shell': false,
       'qwen.managed-agent.runtime-broker.external-web-terminal': false,
+      'qwen.managed-agent.workspace-skills-enabled': true,
+      'qwen.managed-agent.workspace-skills-worker-home-directory': path.join(
+        directory,
+        'worker-home',
+        'skills',
+      ),
       ...(hasExplicitComponentTimingsEnv
         ? {}
         : {

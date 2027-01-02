@@ -21,6 +21,8 @@ management:
 
 qwen:
   managed-agent:
+    workspace-skills-enabled: true
+    workspace-skills-worker-home-directory: '${QWEN_MANAGED_AGENT_LOCAL_DATA_DIRECTORY}/worker-home/skills'
     auth:
       mode: 'signed'
     harness:

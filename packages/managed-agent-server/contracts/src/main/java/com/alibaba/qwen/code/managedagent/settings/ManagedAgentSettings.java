@@ -104,6 +104,8 @@ public interface ManagedAgentSettings {
     public default boolean isHostInstructionsEnabled() { return false; }
 
     public default boolean isSkillDisablingEnabled() { return false; }
+    public default boolean isWorkspaceSkillsEnabled() { return false; }
+    public default String getWorkspaceSkillsWorkerHomeDirectory() { return ""; }
     public default boolean isMemoryEnabled() { return false; }
     public default boolean isSideQueriesEnabled() { return false; }
     public interface ModelOption {

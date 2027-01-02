@@ -82,6 +82,7 @@ import com.alibaba.qwen.code.managedagent.repository.ManagedArtifactReader;
 import com.alibaba.qwen.code.managedagent.repository.ManagedSessionPrStore;
 import com.alibaba.qwen.code.managedagent.repository.ManagedWorkspaceRegistry;
 import com.alibaba.qwen.code.managedagent.repository.SessionWorktreeStore;
+import com.alibaba.qwen.code.managedagent.repository.WorkspaceSkillDiscovery;
 import com.alibaba.qwen.code.managedagent.settings.ManagedAgentSettings;
 import com.alibaba.qwen.code.managedagent.workspace.SessionWorktreeService;
 import com.alibaba.qwen.code.managedagent.workspace.runtime.SessionListPlacement;
@@ -217,6 +218,19 @@ public class ManagedAgentService implements UserMessagePolicy {
     @Autowired
     void configureComponentTimings(ManagedAgentSettings properties) {
         componentTimingsEnabled = properties::isSessionComponentTimingsEnabled;
+    }
+
+    private BooleanSupplier workspaceSkillsEnabled = () -> false;
+    private volatile WorkspaceSkillDiscovery workspaceSkillDiscovery;
+
+    @Autowired
+    public void configureWorkspaceSkills(ManagedAgentSettings properties) {
+        workspaceSkillsEnabled = properties::isWorkspaceSkillsEnabled;
+    }
+
+    @Autowired(required = false)
+    public void configureWorkspaceSkillDiscovery(WorkspaceSkillDiscovery discovery) {
+        workspaceSkillDiscovery = discovery;
     }
 
     @Autowired
@@ -1232,6 +1246,16 @@ public class ManagedAgentService implements UserMessagePolicy {
                         "The Hosted Harness does not support extension subagent approvalMode.");
             }
         }
+        List<Map<String, Object>> discoveredSkills = List.of();
+        if (workspaceSkillsEnabled.getAsBoolean() && workspaceSkillDiscovery != null
+                && harness.supportsSessionSkills()
+                && !WorkspaceToolProfiles.isExternal(requestedToolProfile)) {
+            var workspace = creationWorkspace(tenantId, actorId, selection);
+            discoveredSkills = workspaceSkillDiscovery.discoverForSession(tenantId, workspace.workspaceId());
+            if (!discoveredSkills.isEmpty() && selection == null) {
+                selection = new WorkspaceSelection(workspace.workspaceId(), ".");
+            }
+        }
         boolean approvalSelectionSupported = harness.supportsApprovalSelection()
                 && ("qwen-code".equals(agentId) || harness.supportsAgentDefinitionApprovalSelection());
         try {
@@ -1252,6 +1276,7 @@ public class ManagedAgentService implements UserMessagePolicy {
                     .requestedPlanMode(planMode)
                     .planModeSupported(harness.supportsPlanMode())
                     .skills(additions)
+                    .discoveredSkills(discoveredSkills)
                     // Some children start without their parent's packages, so platform Hooks would not run in them.
                     .publicChildrenSupported(platformPins.isEmpty() && harness.supportsPublicChildAgents())
                     .sessionSkillsSupported(harness.supportsSessionSkills())

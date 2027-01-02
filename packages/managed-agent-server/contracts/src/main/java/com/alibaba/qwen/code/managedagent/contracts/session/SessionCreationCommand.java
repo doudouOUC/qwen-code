@@ -41,7 +41,12 @@ public record SessionCreationCommand(
         String reasoningEffort, boolean reasoningEffortSupported,
         boolean askUserQuestionEnabled, boolean hostModelCatalogSupported, Map<String, String> shellEnvironment,
         String hostInstructions, DelegationOrigin delegation, List<String> disabledSkills,
-        DirectModelSelection directModel, boolean modelReasoningSupported) {
+        DirectModelSelection directModel, boolean modelReasoningSupported,
+        List<Map<String, Object>> discoveredSkills) {
+    public SessionCreationCommand {
+        discoveredSkills = discoveredSkills == null ? List.of() : List.copyOf(discoveredSkills);
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -85,6 +90,7 @@ public record SessionCreationCommand(
         private List<String> disabledSkills;
         private DirectModelSelection directModel;
         private boolean modelReasoningSupported;
+        private List<Map<String, Object>> discoveredSkills = List.of();
 
         public Builder tenantId(String value) {
             this.tenantId = value;
@@ -281,6 +287,12 @@ public record SessionCreationCommand(
             return this;
         }
 
+        /** Instruction-only Skills auto-discovered from the Workspace or worker-home. */
+        public Builder discoveredSkills(List<Map<String, Object>> value) {
+            this.discoveredSkills = value == null ? List.of() : value;
+            return this;
+        }
+
         public SessionCreationCommand build() {
             return new SessionCreationCommand(tenantId, actorId, idempotencyKey,
                     requestDigest, agentId, requestedRevision, title, input,
@@ -291,7 +303,7 @@ public record SessionCreationCommand(
                     extensionLifecycleProfiles, worktree, modelConfig, memoryStoreId,
                     requestedToolProfile, sessionId, reasoningEffort, reasoningEffortSupported,
                     askUserQuestionEnabled, hostModelCatalogSupported, shellEnvironment, hostInstructions, delegation,
-                    disabledSkills, directModel, modelReasoningSupported);
+                    disabledSkills, directModel, modelReasoningSupported, discoveredSkills);
         }
     }
 }

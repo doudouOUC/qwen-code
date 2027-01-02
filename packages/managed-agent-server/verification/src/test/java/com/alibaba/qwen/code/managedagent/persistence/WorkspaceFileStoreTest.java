@@ -6,6 +6,7 @@ import com.alibaba.qwen.code.managedagent.adapters.workspace.SessionWorktreeGit;
 import com.alibaba.qwen.code.managedagent.config.SshRuntimeSettings;
 import com.alibaba.qwen.code.managedagent.contracts.instructions.InstructionTexts;
 import com.alibaba.qwen.code.managedagent.contracts.instructions.WorkspaceRules;
+import com.alibaba.qwen.code.managedagent.contracts.instructions.WorkspaceSkillFiles;
 import com.alibaba.qwen.code.managedagent.contracts.workspace.WorkspaceSelection;
 import com.alibaba.qwen.code.managedagent.contracts.workspace.WorktreeFiles;
 import com.alibaba.qwen.code.managedagent.exception.ManagedAgentException;
@@ -912,6 +913,43 @@ class WorkspaceFileStoreTest extends WorkspaceFileStoreFixture {
                 remote.setEnabled(false);
             }
             process.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void readsSkillFilesPageByPageAndTellsAnOldWorkerFromAnEmptyDirectory() {
+        try (var process = mockStatic(WorkspaceFileProcess.class)) {
+            Map<String, Object> first = Map.of("protocolVersion", 1, "operation", "instructions", "skills", true);
+            process.when(() -> WorkspaceFileProcess.read(anyString(), anyString(), any())).thenAnswer(call -> {
+                var request = ((Map<?, ?>) call.getArgument(2)).get("files");
+                if (request.equals(first)) {
+                    return Map.of("files", Map.of("protocolVersion", 1, "next", ".agents/skills/b/SKILL.md",
+                            "truncated", false,
+                            "skills", List.of(
+                                    Map.of("name", ".agents/skills/a/SKILL.md", "text", "A"),
+                                    Map.of("name", ".agents/skills/b/SKILL.md", "skipped", "unreadable"))));
+                }
+                assertThat(request).isEqualTo(Map.of("protocolVersion", 1, "operation", "instructions", "skills", true,
+                        "after", ".agents/skills/b/SKILL.md"));
+                return Map.of("files", Map.of("protocolVersion", 1, "truncated", true,
+                        "skills", List.of(Map.of("name", ".qwen/skills/c/SKILL.md", "text", "C"))));
+            });
+            assertThat(files.skillFiles("tenant", workspace)).isEqualTo(new WorkspaceSkillFiles.SkillFileBatch(
+                    List.of(new WorkspaceSkillFiles.ReadSkillFile(".agents/skills/a/SKILL.md", "A", null),
+                            new WorkspaceSkillFiles.ReadSkillFile(".agents/skills/b/SKILL.md", null, "unreadable"),
+                            new WorkspaceSkillFiles.ReadSkillFile(".qwen/skills/c/SKILL.md", "C", null)),
+                    true));
+
+            process.when(() -> WorkspaceFileProcess.read(anyString(), anyString(), any())).thenReturn(Map.of("files",
+                    Map.of("protocolVersion", 1, "files", List.of(Map.of("name", "QWEN.md", "text", "q")))));
+            assertThat(files.skillFiles("tenant", workspace)).isNull();
+
+            process.clearInvocations();
+            for (String kind : List.of("CSI", "EXTERNAL")) {
+                jdbc.update("UPDATE ma_storage SET storage_kind = ?", kind);
+                assertThat(files.skillFiles("tenant", workspace)).isNull();
+            }
+            verifyNoInteractions(ssh);
         }
     }
 

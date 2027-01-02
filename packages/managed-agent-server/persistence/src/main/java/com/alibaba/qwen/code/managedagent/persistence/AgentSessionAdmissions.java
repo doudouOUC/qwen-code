@@ -1,6 +1,5 @@
 package com.alibaba.qwen.code.managedagent.persistence;
 
-import com.alibaba.qwen.code.managedagent.contracts.catalog.AgentDefinitionExtensions;
 import com.alibaba.qwen.code.managedagent.contracts.extensions.ExtensionPackages;
 import com.alibaba.qwen.code.managedagent.contracts.extensions.ManagedExtensionPackages;
 import com.alibaba.qwen.code.managedagent.contracts.extensions.ManagedExtensionPackages.StandaloneSkill;
@@ -26,7 +25,6 @@ import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Clock;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -298,18 +296,9 @@ final class AgentSessionAdmissions {
                         || !sshWorkspace && !external && !configuredStorage(tenantId, workspace.binding().getStorageId()))) {
             throw AgentSessionPolicies.workspaceExecutionUnavailable();
         }
-        List<Map<String, Object>> merged = new ArrayList<>(pin.skills());
         List<StandaloneSkill> packageSkills = command.extensionSelection() == null ? List.of() : command.extensionSelection().standaloneSkills();
-        // A creation pin can already carry the caller catalog. Compare that premise
-        // rather than the profile string: appending the catalog again would
-        // duplicate every name, and the pin slice has to be classified as caller
-        // content so the bundled loop is still the server's to replace or drop.
-        boolean pinCarriesCallerCatalog = pin.skills().equals(skills);
-        var injectedCatalog = ManagedLoopSkill.mergeInto(merged,
-                pinCarriesCallerCatalog ? List.<Map<String, Object>>of() : skills,
-                pinCarriesCallerCatalog ? 0 : merged.size(), pin.toolProfile(),
-                command.sessionSkillsSupported(), packageSkills);
-        var effectiveSkills = injectedCatalog != null ? injectedCatalog : AgentDefinitionExtensions.sessionSkills(merged, packageSkills);
+        var resolvedSkills = ManagedSessionSkillAdmission.resolve(pin.skills(), skills, command.discoveredSkills(),
+                pin.toolProfile(), external, command.sessionSkillsSupported(), packageSkills);
         if (worktree != null && sessionWorktrees == null) {
             throw new ManagedAgentException(409, "worktree_unavailable", "Session worktrees are unavailable.");
         }
@@ -338,8 +327,9 @@ final class AgentSessionAdmissions {
             jdbc.update("UPDATE ma_session SET public_child_agents_version=1 WHERE tenant_id=? AND session_id=?",
                     tenantId, admission.sessionId());
         }
-        if (!effectiveSkills.isEmpty() && (!skills.isEmpty() || injectedCatalog != null)) {
-            creationSkills.save(tenantId, admission.sessionId(), effectiveSkills, injectedCatalog != null);
+        if (resolvedSkills.shouldSave()) {
+            creationSkills.save(tenantId, admission.sessionId(), resolvedSkills.effectiveSkills(),
+                    resolvedSkills.serverLoopInjected());
         }
         if (extensionPins != null) {
             creationSkills.saveInitialSelection(tenantId, admission.sessionId(), extensionPins);

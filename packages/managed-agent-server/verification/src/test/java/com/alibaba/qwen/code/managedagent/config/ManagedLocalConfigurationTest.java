@@ -69,6 +69,9 @@ class ManagedLocalConfigurationTest {
                     assertThat(managed.getRuntimeBroker().isPhysicalWorkerPoolEnabled()).isTrue();
                     assertThat(managed.getSessionStore().getWorkspaceId()).isEqualTo(workspaceId);
                     assertThat(managed.getHarness().getApprovalMode()).isEqualTo("default");
+                    assertThat(managed.isWorkspaceSkillsEnabled()).isTrue();
+                    assertThat(managed.getWorkspaceSkillsWorkerHomeDirectory())
+                            .isEqualTo(directory.resolve("worker-home").resolve("skills").toString());
                     assertThat(context.getEnvironment().getProperty("spring.h2.console.enabled")).isEqualTo("false");
                     assertThat(context.getEnvironment().getProperty("management.endpoint.health.probes.enabled"))
                             .isEqualTo("true");
@@ -103,6 +106,14 @@ class ManagedLocalConfigurationTest {
                             .hasRootCauseInstanceOf(IllegalStateException.class)
                             .hasRootCauseMessage("Hosted Workspace Shell requires Workspace files"
                                     + " and default or auto-edit approval mode");
+                });
+        base.withPropertyValues("qwen.managed-agent.workspace-skills-worker-home-directory=relative/skills")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .hasRootCauseInstanceOf(IllegalStateException.class)
+                            .hasRootCauseMessage(
+                                    "qwen.managed-agent.workspace-skills-worker-home-directory must be an absolute path");
                 });
     }
 

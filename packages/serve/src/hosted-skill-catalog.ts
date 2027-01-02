@@ -23,6 +23,7 @@ import {
 } from '@qwen-code/qwen-code-core/managed-runtime/managed-session-records.js';
 
 export const HOSTED_SKILL_CATALOG_MAX_BYTES = 2 * 1024 * 1024;
+export const HOSTED_SKILL_LISTING_MAX_DESC_CHARS = 300;
 export const HOSTED_SKILL_APPROVAL_REFUSAL =
   'Hosted Skill loading cannot request approval; the PreToolUse Hook must allow or deny this instruction-only call.';
 export const HOSTED_SKILL_BATCH_REFUSAL =
@@ -246,6 +247,15 @@ export async function readHostedSkills(
   );
 }
 
+function truncateListingDescription(
+  description: string,
+  maxChars = HOSTED_SKILL_LISTING_MAX_DESC_CHARS,
+): string {
+  const chars = Array.from(description);
+  if (chars.length <= maxChars) return description;
+  return `${chars.slice(0, maxChars - 1).join('')}…`;
+}
+
 /** An Extension prefixes its names, and an Extension name has no colon. */
 function authoredExtensionName(name: string): string {
   return name.slice(name.indexOf(':') + 1);
@@ -346,12 +356,17 @@ export class HostedSkillCatalog {
 
   instructions(): string | undefined {
     const available = [
-      ...this.skills.filter((skill) => skill.model_invocable !== false),
+      ...this.skills
+        .filter((skill) => skill.model_invocable !== false)
+        .map((skill) => ({
+          name: skill.name,
+          description: truncateListingDescription(skill.description),
+        })),
       ...this.commands
         .filter((command) => command.modelInvocable)
         .map((command) => ({
           name: command.name,
-          description: command.description,
+          description: truncateListingDescription(command.description),
         })),
     ];
     if (!available.length) return undefined;

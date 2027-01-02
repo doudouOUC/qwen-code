@@ -234,6 +234,10 @@ const INSTRUCTION_WALK_MAX_CANDIDATES = 64;
 const RULES_DIRECTORY = '.qwen/rules';
 // Twice the files a Workspace may store, so that an import can name what it left out.
 const RULES_WALK_MAX_CANDIDATES = 256;
+const SKILLS_DIRECTORIES = ['.qwen/skills', '.agents/skills'] as const;
+const SKILLS_WALK_MAX_CANDIDATES = 128;
+const SKILLS_DIR_MAX_ENTRIES = 512;
+const TRANSIENT_SKILL_DIR_RE = /\.(?:backup|installing)-\d+-\d+$/;
 function compareLex(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -610,6 +614,119 @@ async function readWorkspaceRules(
   return page(rules);
 }
 
+async function findWorkspaceSkillFiles(base: string): Promise<{
+  candidates: string[];
+  truncated: boolean;
+  unreadable: boolean;
+}> {
+  const deadline = Date.now() + INSTRUCTION_WALK_DEADLINE_MS;
+  const candidates: string[] = [];
+  let truncated = false;
+  let unreadable = false;
+  for (const providerDir of SKILLS_DIRECTORIES) {
+    if (Date.now() > deadline) {
+      truncated = true;
+      break;
+    }
+    const dirPath = path.join(base, providerDir);
+    let dirents: Dirent[];
+    try {
+      const stat = await fs.lstat(dirPath);
+      if (!stat.isDirectory() || (await fs.realpath(dirPath)) !== dirPath) {
+        continue;
+      }
+      const stream = await fs.opendir(dirPath);
+      dirents = [];
+      for await (const entry of stream) {
+        if (dirents.length >= SKILLS_DIR_MAX_ENTRIES || Date.now() > deadline) {
+          truncated = true;
+          break;
+        }
+        dirents.push(entry);
+      }
+    } catch (error) {
+      unreadable ||= (error as NodeJS.ErrnoException).code !== 'ENOENT';
+      continue;
+    }
+    dirents.sort((a, b) => compareLex(a.name, b.name));
+    for (const entry of dirents) {
+      if (Date.now() > deadline) {
+        truncated = true;
+        break;
+      }
+      if (
+        !entry.isDirectory() ||
+        isPrivateWorkspaceSegment(entry.name) ||
+        TRANSIENT_SKILL_DIR_RE.test(entry.name)
+      ) {
+        continue;
+      }
+      const childRel = `${providerDir}/${entry.name}`;
+      const manifestRel = `${childRel}/SKILL.md`;
+      try {
+        workspaceFilePath(manifestRel);
+      } catch {
+        continue;
+      }
+      const childPath = path.join(base, childRel);
+      const manifestPath = path.join(base, manifestRel);
+      try {
+        const childStat = await fs.lstat(childPath);
+        if (
+          !childStat.isDirectory() ||
+          (await fs.realpath(childPath)) !== childPath
+        ) {
+          continue;
+        }
+        await fs.lstat(manifestPath);
+      } catch (error) {
+        unreadable ||= (error as NodeJS.ErrnoException).code !== 'ENOENT';
+        continue;
+      }
+      if (candidates.length >= SKILLS_WALK_MAX_CANDIDATES) {
+        truncated = true;
+        break;
+      }
+      candidates.push(manifestRel);
+    }
+    if (candidates.length >= SKILLS_WALK_MAX_CANDIDATES) break;
+  }
+  candidates.sort(compareLex);
+  return { candidates, truncated, unreadable };
+}
+
+/**
+ * One page of Workspace SKILL.md files under `.qwen/skills` and `.agents/skills`,
+ * read without following symlinks and returned whole or marked with why a file
+ * was skipped.
+ */
+async function readWorkspaceSkills(
+  base: string,
+  after: string | undefined,
+): Promise<Record<string, unknown>> {
+  const found = await findWorkspaceSkillFiles(base);
+  const names = found.candidates.filter(
+    (name) => after === undefined || compareLex(name, after) > 0,
+  );
+  const page = (skills: WorkspaceRule[], next?: string) => ({
+    protocolVersion: 1,
+    skills,
+    ...(next !== undefined && { next }),
+    truncated: found.truncated || found.unreadable,
+  });
+  const skills: WorkspaceRule[] = [];
+  for (const name of names) {
+    const fits = (candidate: WorkspaceRule[]) =>
+      Buffer.byteLength(JSON.stringify(page(candidate, name))) <=
+      INSTRUCTION_RESULT_BYTES;
+    let skill = await readWorkspaceRule(base, name);
+    if (!fits([skill])) skill = { name, skipped: 'file_too_large' };
+    if (!fits([...skills, skill])) return page(skills, skills.at(-1)!.name);
+    skills.push(skill);
+  }
+  return page(skills);
+}
+
 /**
  * Caps every file at one shared length, the largest that fits the reply
  * bound, so a file under the cap stays whole and no file loses all of its
@@ -862,10 +979,17 @@ export async function readWorkspaceFiles(
     if (rules !== undefined && (rules !== true || recursive !== undefined)) {
       refuse('invalid_request');
     }
+    const skills = request['skills'];
+    if (
+      skills !== undefined &&
+      (skills !== true || recursive !== undefined || rules !== undefined)
+    ) {
+      refuse('invalid_request');
+    }
     const after = request['after'];
     if (
       after !== undefined &&
-      ((recursive !== true && rules !== true) ||
+      ((recursive !== true && rules !== true && skills !== true) ||
         typeof after !== 'string' ||
         after.length === 0 ||
         after.length > 1024 ||
@@ -873,10 +997,12 @@ export async function readWorkspaceFiles(
     ) {
       refuse('invalid_request');
     }
-    if (recursive === true || rules === true) {
-      const page = rules
-        ? await readWorkspaceRules(base, after)
-        : await readRecursiveInstructions(base, after);
+    if (recursive === true || rules === true || skills === true) {
+      const page = skills
+        ? await readWorkspaceSkills(base, after)
+        : rules
+          ? await readWorkspaceRules(base, after)
+          : await readRecursiveInstructions(base, after);
       await verify();
       return page;
     }

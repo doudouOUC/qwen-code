@@ -153,6 +153,12 @@ describe('Managed local service environment', () => {
       'qwen.managed-agent.runtime-broker.web-terminal': true,
       'qwen.managed-agent.runtime-broker.external-user-shell': false,
       'qwen.managed-agent.runtime-broker.external-web-terminal': false,
+      'qwen.managed-agent.workspace-skills-enabled': true,
+      'qwen.managed-agent.workspace-skills-worker-home-directory': path.join(
+        '/private/data',
+        'worker-home',
+        'skills',
+      ),
       'qwen.managed-agent.telemetry.session-component-timings-enabled': true,
       'qwen.managed-agent.model-catalog': models,
       'qwen.managed-agent.definition-models': ['a,comma-model'],

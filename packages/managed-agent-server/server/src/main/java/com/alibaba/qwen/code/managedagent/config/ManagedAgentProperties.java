@@ -31,6 +31,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
@@ -111,6 +112,8 @@ public class ManagedAgentProperties
     private List<String> shellEnvironmentKeys = List.of();
     private boolean hostInstructionsEnabled;
     private boolean skillDisablingEnabled;
+    private boolean workspaceSkillsEnabled;
+    private String workspaceSkillsWorkerHomeDirectory = "";
     private String trustedActorHeader = "";
     // The account the server runs as; preflight checks file access as it.
     private String serviceUser = "";
@@ -481,6 +484,18 @@ public class ManagedAgentProperties
         extensions.validate();
         telemetry.validate();
         sessionImport.validate();
+        if (StringUtils.isNotBlank(workspaceSkillsWorkerHomeDirectory)) {
+            try {
+                if (!Path.of(workspaceSkillsWorkerHomeDirectory).isAbsolute()) {
+                    throw new IllegalStateException(
+                            "qwen.managed-agent.workspace-skills-worker-home-directory must be an absolute path");
+                }
+            } catch (InvalidPathException invalid) {
+                throw new IllegalStateException(
+                        "qwen.managed-agent.workspace-skills-worker-home-directory must be a valid absolute path",
+                        invalid);
+            }
+        }
         if (sessionImport.isEnabled() && !sessionStore.isEnabled()) {
             throw new IllegalStateException(
                     "qwen.managed-agent.session-import.enabled requires qwen.managed-agent.session-store.enabled");

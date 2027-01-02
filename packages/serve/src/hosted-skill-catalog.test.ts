@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import {
+  HOSTED_SKILL_LISTING_MAX_DESC_CHARS,
   HostedSkillCatalog,
   parseHostedSkills,
   readHostedSkills,
@@ -296,4 +297,47 @@ it('leaves the Session catalog alone and offers no tool when nothing is left', (
   expect(none.validationError({ skill: 'other' })).toContain('not published');
   expect(catalog.declaration()).toBeDefined();
   expect(catalog.isDisabled('code-review')).toBe(false);
+});
+
+it('truncates long skill and command listing descriptions to 300 code points without splitting surrogate pairs', () => {
+  const longAscii = 'a'.repeat(HOSTED_SKILL_LISTING_MAX_DESC_CHARS + 50);
+  const longEmoji = '🚀'.repeat(HOSTED_SKILL_LISTING_MAX_DESC_CHARS + 5);
+  const exact = 'b'.repeat(HOSTED_SKILL_LISTING_MAX_DESC_CHARS);
+  const catalog = new HostedSkillCatalog(
+    [
+      { ...skill, name: 'long-ascii', description: longAscii },
+      { ...skill, name: 'long-emoji', description: longEmoji },
+      { ...skill, name: 'exact-cap', description: exact },
+    ],
+    [
+      {
+        ...command,
+        name: 'data-tools:verbose',
+        description: 'c'.repeat(HOSTED_SKILL_LISTING_MAX_DESC_CHARS + 20),
+      },
+    ],
+  );
+  const instructions = catalog.instructions()!;
+  expect(instructions).toContain(
+    `${'a'.repeat(HOSTED_SKILL_LISTING_MAX_DESC_CHARS - 1)}…`,
+  );
+  expect(instructions).not.toContain(
+    'a'.repeat(HOSTED_SKILL_LISTING_MAX_DESC_CHARS),
+  );
+  expect(instructions).toContain(
+    `${'🚀'.repeat(HOSTED_SKILL_LISTING_MAX_DESC_CHARS - 1)}…`,
+  );
+  expect(instructions).not.toMatch(
+    /[\ud800-\udfff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/u,
+  );
+  expect(instructions).toContain(exact);
+  expect(instructions).toContain(
+    `${'c'.repeat(HOSTED_SKILL_LISTING_MAX_DESC_CHARS - 1)}…`,
+  );
+  expect(
+    catalog.entries().find((e) => e.name === 'long-ascii')?.description,
+  ).toBe(longAscii);
+  expect(
+    catalog.entries().find((e) => e.name === 'long-emoji')?.description,
+  ).toBe(longEmoji);
 });

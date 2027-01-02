@@ -6,6 +6,8 @@ import com.alibaba.qwen.code.managedagent.contracts.instructions.InstructionText
 import com.alibaba.qwen.code.managedagent.contracts.instructions.WorkspaceRules;
 import com.alibaba.qwen.code.managedagent.contracts.instructions.WorkspaceRules.ReadRule;
 import com.alibaba.qwen.code.managedagent.contracts.instructions.WorkspaceRules.RuleSet;
+import com.alibaba.qwen.code.managedagent.contracts.instructions.WorkspaceSkillFiles.ReadSkillFile;
+import com.alibaba.qwen.code.managedagent.contracts.instructions.WorkspaceSkillFiles.SkillFileBatch;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
@@ -22,6 +24,7 @@ final class WorkspaceFileImport {
     private static final int MAX_INSTRUCTION_CALLS = 12;
     // Enough for a full set of rules: two pages in a row hold more than one page of 56 KiB.
     private static final int MAX_RULE_CALLS = 40;
+    private static final int MAX_SKILL_CALLS = 24;
     private static final long MAX_NANOS = TimeUnit.SECONDS.toNanos(30);
 
     private final Map<String, Object> request = new LinkedHashMap<>(
@@ -74,6 +77,21 @@ final class WorkspaceFileImport {
             collected.addAll(List.of(page));
         }
         return WorkspaceRules.select(collected, pages.truncated);
+    }
+
+    /** Null if the worker is too old to read Workspace SKILL.md files. */
+    static SkillFileBatch skills(UnaryOperator<Map<String, Object>> worker, ObjectMapper mapper,
+            LongSupplier nanoClock) {
+        var pages = new WorkspaceFileImport("skills", MAX_SKILL_CALLS, worker, mapper, nanoClock);
+        List<ReadSkillFile> collected = new ArrayList<>();
+        while (!pages.last) {
+            ReadSkillFile[] page = pages.next("skills", ReadSkillFile[].class);
+            if (page == null) {
+                return null;
+            }
+            collected.addAll(List.of(page));
+        }
+        return new SkillFileBatch(collected, pages.truncated);
     }
 
     private <T> T[] next(String key, Class<T[]> type) {

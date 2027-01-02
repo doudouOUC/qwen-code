@@ -2,6 +2,7 @@ package com.alibaba.qwen.code.managedagent.persistence;
 
 import com.alibaba.qwen.code.managedagent.contracts.instructions.InstructionTexts;
 import com.alibaba.qwen.code.managedagent.contracts.instructions.WorkspaceRules;
+import com.alibaba.qwen.code.managedagent.contracts.instructions.WorkspaceSkillFiles.SkillFileBatch;
 import com.alibaba.qwen.code.managedagent.contracts.workspace.ExternalWorkspaceFiles;
 import com.alibaba.qwen.code.managedagent.contracts.workspace.ExternalWorkspaceGit;
 import com.alibaba.qwen.code.managedagent.contracts.workspace.LocalWorkspaceFiles;
@@ -301,6 +302,14 @@ public class WorkspaceFileStore implements WorkspaceGitHubExecutor, AutoCloseabl
      */
     public WorkspaceRules.RuleSet ruleFiles(String tenant, String workspaceId) {
         return importing(tenant, workspaceId, worker -> WorkspaceFileImport.rules(worker, mapper, System::nanoTime));
+    }
+
+    /**
+     * Reads Workspace {@code SKILL.md} files under {@code .qwen/skills} and {@code .agents/skills}.
+     * Returns null when the storage cannot be read or the file worker is too old to support skills.
+     */
+    public SkillFileBatch skillFiles(String tenant, String workspaceId) {
+        return importing(tenant, workspaceId, worker -> WorkspaceFileImport.skills(worker, mapper, System::nanoTime));
     }
 
     private <T> T importing(String tenant, String workspaceId, Function<UnaryOperator<Map<String, Object>>, T> read) {
