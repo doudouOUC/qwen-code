@@ -221,6 +221,7 @@ export function createHostedSessionSuspension({
           )
             throw new Error('An attempted input still requires recovery.');
           // Closing an owner can commit records, so the writer must still renew.
+          await session.extensions?.settleLoading();
           await session.hooks?.close({ terminal: false });
           await session.mcp?.suspend();
           await session.shell?.publisher?.close();
@@ -777,6 +778,7 @@ export function createHostedSessionSuspension({
             done.wake = true;
           }
           if (!done.owners) {
+            await session.extensions?.settleLoading();
             await session.hooks?.close({ terminal: false });
             await session.mcp?.suspend();
             done.owners = true;

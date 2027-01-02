@@ -87,6 +87,8 @@ config_install/config.bound 与准入屏障；排空变更的 Session 组件；�
 核验双方 enable ACK；发布 active。Stage 不连接 MCP、不执行 Hook。
 Stage 失败时旧配置继续可用；commit 后只对账原 operation/owner。
 结果未知时保持屏障，不在另一 Runtime 重放。
+外部 Worker 上的初始选择可以复用 Worker 先前的回答，在 Worker 加载完成之前就变为 active；
+此时 Runtime 一侧的 ACK 带有 `deferred: true`。见[延后加载](2027-01-02-hosted-deferred-extension-loading.zh-CN.md)。
 
 显式恢复上一版先证明替代 owner 已停止，再将旧内容编译为新的 effective catalog/configuration
 修订。不降低 Hook/MCP 版本、不擦历史、不重置基础 once、不补跑 SessionStart。

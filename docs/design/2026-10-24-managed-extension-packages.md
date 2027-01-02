@@ -115,6 +115,9 @@ barrier; drain changed Session-owned components; enable replacements; verify bot
 enable ACKs; publish active. Staging does not connect MCP or execute Hooks. A stage
 failure leaves the old configuration usable. After commit, reconcile the original
 operation/owner; unknown results retain the barrier and cannot be replayed elsewhere.
+An initial selection on an external Worker may reuse an earlier Worker answer and
+become active before the Worker has loaded it; its Runtime ACKs then carry
+`deferred: true`. See [deferred loading](2027-01-02-hosted-deferred-extension-loading.md).
 
 Explicit recovery to previous content first proves replacement owners stopped,
 then compiles that content into new effective catalog/configuration revisions.

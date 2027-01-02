@@ -52,6 +52,7 @@ import {
   parseHostedMcpCommand,
   readHostedMcpSettings,
 } from '../hosted-mcp-settings.js';
+import { HostedPreparedExtensions } from '../hosted-prepared-extensions.js';
 import { HostedSkillCatalog } from '../hosted-skill-catalog.js';
 import {
   HostedWorkspaceBroker,
@@ -186,10 +187,23 @@ export async function extensionBootstrapIncomplete(
   );
 }
 
+/** Broker options of one Session: its lifecycle claim and its packages. */
+export function hostedSessionBrokerOptions(
+  session: HostedSession,
+  brokerOptions: HostedWorkspaceBrokerOptions,
+): HostedWorkspaceBrokerOptions {
+  return {
+    ...brokerOptions,
+    lifecycleAuthority: () => session.lifecycle,
+    packagesLoaded: async () => session.extensions?.loaded(),
+  };
+}
+
 export function createHostedExtensionsManager(
   brokerOptions: HostedWorkspaceBrokerOptions | undefined,
   contract: HostedHarnessContract,
 ) {
+  const answers = new HostedPreparedExtensions();
   return async function extensionsManager(
     session: HostedSession,
     childBootstrap = false,
@@ -218,10 +232,7 @@ export function createHostedExtensionsManager(
     const unified = config && isManagedExtensionConfig(config);
     const legacy = unified ? [] : await readHostedMcpSettings(session.managed);
     const baseMcp = session.definition?.['mcpServers'];
-    const options = {
-      ...brokerOptions,
-      lifecycleAuthority: () => session.lifecycle,
-    };
+    const options = hostedSessionBrokerOptions(session, brokerOptions);
     const openMcp = (
       bundle: ManagedExtensionEffectiveBundle,
       ownerId: string,
@@ -390,6 +401,9 @@ export function createHostedExtensionsManager(
           if (bundle.hookCatalog) openHooks(bundle.hookCatalog, ownerId);
         },
       },
+      session.publicChildExtensionAgent
+        ? undefined
+        : { answers, toolProfile: session.toolProfile },
     );
     await manager.open();
     session.extensions = manager;
@@ -679,7 +693,7 @@ export function registerHostedConfigurationRoutes({
     return new HostedMcpManager(
       session.managed,
       pins === undefined ? [] : parseHostedMcpServers(pins),
-      { ...brokerOptions, lifecycleAuthority: () => session.lifecycle },
+      hostedSessionBrokerOptions(session, brokerOptions),
       session.mcp,
       () => session.hooks?.broker,
     );
@@ -711,7 +725,7 @@ export function registerHostedConfigurationRoutes({
     )
       throw new Error('hosted_skill_import_unsupported');
     const broker = new HostedWorkspaceBroker(
-      { ...brokerOptions, lifecycleAuthority: () => session.lifecycle },
+      hostedSessionBrokerOptions(session, brokerOptions),
       session.managed.authority.sessionHeader.sessionKey,
       'skill-management',
     );

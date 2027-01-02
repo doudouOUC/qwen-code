@@ -228,6 +228,7 @@ import {
   BROKER_CLAIM_WAIT_MS,
   HostedWorkspaceBroker,
   hostedRuntimeSessionId,
+  HostedExtensionLoadError,
   HostedWorkspaceBrokerRejection,
   isHostedFileHistoryRefusal,
   type HostedWorkspaceBrokerOptions,
@@ -3375,6 +3376,7 @@ export class HostedWorkspaceToolTurn {
       if (
         (!this.acquired &&
           (isRetryableWorkspaceAcquisition(cause) ||
+            cause instanceof HostedExtensionLoadError ||
             waitAborted ||
             (!recovering && isRuntimeConflict(cause)))) ||
         cause instanceof HostedFileHistoryRefusedError

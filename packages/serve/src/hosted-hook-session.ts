@@ -1660,6 +1660,9 @@ export class HostedHookSession {
       }
       plan = resolved.plan;
       planInput = resolved.planInput;
+      // Before the first record: a failure here leaves nothing to reconcile.
+      if (plan.hooks.some((hook) => hook.config.type !== HookType.Prompt))
+        await this.options.packagesLoaded?.();
       const planRef = await this.publish('managed-hook-plan', plan);
       marker = {
         hookExecutionId: occurrenceId,

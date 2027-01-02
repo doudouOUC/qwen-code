@@ -14,6 +14,7 @@ import { readHostedFileHistory } from './hosted-file-history.js';
 import { HostedShellPublisher } from './hosted-shell-publisher.js';
 import {
   BROKER_CLAIM_WAIT_MS,
+  HostedExtensionLoadError,
   HostedWorkspaceBrokerRejection,
 } from './hosted-workspace-broker.js';
 import {
@@ -224,11 +225,14 @@ it.each([
   expect(broker.release).not.toHaveBeenCalled();
 });
 
-it.each(['workspace_unavailable', 'runtime_broker_resource_conflict'])(
-  'allows another attempt after a definite %s acquire refusal',
-  async (code) => {
+it.each([
+  new HostedWorkspaceBrokerRejection(409, 'workspace_unavailable'),
+  new HostedWorkspaceBrokerRejection(409, 'runtime_broker_resource_conflict'),
+  new HostedExtensionLoadError(new Error('connection refused')),
+])(
+  'allows another attempt after a definite acquire refusal: %s',
+  async (refusal) => {
     const { start } = observeWait();
-    const refusal = new HostedWorkspaceBrokerRejection(409, code);
     broker.acquire.mockRejectedValueOnce(refusal);
     await expect(
       turn.execute(calls, parts, 'model', new AbortController().signal),

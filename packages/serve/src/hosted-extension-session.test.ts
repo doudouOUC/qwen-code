@@ -227,6 +227,8 @@ async function fixture() {
     restart: (operationId: string) => {
       states.set(operationId, { state: 'prepared', revision: 1 });
     },
+    /** The first prompt right after the load does not ask the Worker. */
+    firstPrompt: (sessions = manager) => sessions.restoreRuntime(true),
     replaceRuntime: (bindingId: string) => {
       owners = { ...owners, bindingId };
       states.clear();
@@ -707,6 +709,7 @@ describe('Hosted extension Session on a Runtime that is gone for good', () => {
       ),
     );
 
+    await context.firstPrompt();
     context.replaceRuntime('second-binding');
     context.control.mockClear();
     await context.manager.restoreRuntime(true);
@@ -781,6 +784,7 @@ describe('Hosted extension Session on a Runtime that is gone for good', () => {
     ).rejects.toThrow('invalid package');
     context.failPrepare(false);
 
+    await context.firstPrompt();
     context.replaceRuntime('second-binding');
     await context.manager.restoreRuntime(true);
     expect(context.callbacks.move).toHaveBeenCalledTimes(1);
@@ -934,6 +938,7 @@ describe('Hosted extension Session on a Runtime that is gone for good', () => {
       return origCommit(...args);
     });
 
+    await context.firstPrompt(manager);
     context.replaceRuntime('second-binding');
     await manager.restoreRuntime(true);
 

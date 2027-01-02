@@ -26,6 +26,7 @@ import {
   type ManagedMcpDefinition,
   type ManagedMcpManifest,
 } from './managed-mcp-runtime.js';
+import { extensionHookCatalogId } from './managed-extension-profile.js';
 import type { ManagedRuntimeExtensionPackage } from './managed-extension-runtime.js';
 
 function digest(value: unknown) {
@@ -212,7 +213,7 @@ export function stageManagedExtensionManifests(input: {
   const mcpManifest: ManagedMcpManifest = { version: 1, servers };
   const hookCatalog = hooks.length
     ? {
-        catalogId: `extensions:${digest(input.runtimeSessionId).slice(0, 32)}`,
+        catalogId: extensionHookCatalogId(input.runtimeSessionId),
         catalogRevision: revision,
         definitionDigest: digest({
           base: input.baseHookCatalog,

@@ -9,13 +9,18 @@ import { createServer, type Server } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   openManagedSession,
   type ManagedSession,
 } from '@qwen-code/qwen-code-core/managed-runtime/managed-session-assembly.js';
 import { LocalManagedSessionResourceStore } from '@qwen-code/qwen-code-core/managed-runtime/managed-session-resources.js';
+import {
+  HookEventName,
+  HookType,
+} from '@qwen-code/qwen-code-core/hooks/types.js';
 import { HostedHookSession } from './hosted-hook-session.js';
+import { HostedExtensionLoadError } from './hosted-workspace-broker.js';
 import { WORKSPACE_CAPABILITY_DIGEST } from './managed-workspace-activation.js';
 
 const pin = {
@@ -77,7 +82,10 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function hooksBehind(acquireStatus: number) {
+async function hooksBehind(
+  acquireStatus: number,
+  packagesLoaded?: () => Promise<void>,
+) {
   const requests: Array<{ path: string; body: Record<string, unknown> }> = [];
   server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -112,7 +120,7 @@ async function hooksBehind(acquireStatus: number) {
   await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as { port: number }).port;
   const hooks = new HostedHookSession(
-    { baseUrl: `http://127.0.0.1:${port}`, token: 'test' },
+    { baseUrl: `http://127.0.0.1:${port}`, token: 'test', packagesLoaded },
     session,
     pin,
   );
@@ -164,4 +172,46 @@ it('acquires again only after its worker restarted', async () => {
     warmPath,
     acquirePath,
   ]);
+});
+
+it('waits for the extension packages before the first request or record of a Hook', async () => {
+  const packagesLoaded = vi.fn<() => Promise<void>>();
+  const { hooks, requests } = await hooksBehind(200, packagesLoaded);
+  await hooks.configure('initial', pin, 0, undefined, {
+    ...pin,
+    hooks: [
+      {
+        hookId: 'start',
+        eventName: HookEventName.SessionStart,
+        sequential: false,
+        async: false,
+        failClosed: true,
+        onceKey: null,
+        config: { type: HookType.Command },
+      } as never,
+    ],
+  });
+  const failure = new HostedExtensionLoadError(new Error('not loaded'));
+  packagesLoaded.mockRejectedValue(failure);
+  const fire = () =>
+    hooks.fire(
+      HookEventName.SessionStart,
+      'start',
+      { source: 'startup' },
+      new AbortController().signal,
+    );
+
+  await expect(fire()).rejects.toBe(failure);
+  await expect(hooks.acquire()).rejects.toBe(failure);
+
+  expect(hooks.hasPendingOperations).toBe(false);
+  expect(
+    session.authority.extensionRecordsInDomain('hook_execution'),
+  ).toHaveLength(0);
+  expect(requests.map((request) => request.path)).toEqual([warmPath]);
+
+  // The Worker is asked once the packages are there.
+  packagesLoaded.mockResolvedValue();
+  await hooks.acquire();
+  expect(requests.at(-1)!.path).toBe(acquirePath);
 });

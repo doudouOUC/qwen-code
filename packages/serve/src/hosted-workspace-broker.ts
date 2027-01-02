@@ -75,6 +75,8 @@ export interface HostedWorkspaceBrokerOptions {
   token: string;
   requireTls?: boolean;
   lifecycleAuthority?: () => ManagedSessionLifecycleAuthority | undefined;
+  /** Waits until the Worker has the Session's extension packages. */
+  packagesLoaded?: () => Promise<void>;
   /** Stops for the daemon's owed mount handbacks (#13800). */
   mountHandbacks?: Set<() => void>;
 }
@@ -297,6 +299,19 @@ export function fencedMountHandback(
       (cause.status === 503 &&
         cause.code === 'runtime_reconciliation_required'))
   );
+}
+
+/**
+ * The Worker could not load the Session's extension packages. Nothing was
+ * acquired yet, so the step that waited for them has not started.
+ */
+export class HostedExtensionLoadError extends Error {
+  constructor(cause: unknown) {
+    super(
+      `The Worker could not load the extension packages: ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
+  }
 }
 
 /** A recovery read asked the original Runtime once and still could not prove
@@ -609,6 +624,7 @@ export class HostedWorkspaceBroker {
     // warm selected another.
     if (!expected || 'initialBindingId' in expected)
       expected = this.dispatchRuntime ?? expected;
+    await this.options.packagesLoaded?.();
     this.claim = randomUUID();
     const response = await this.request('/tool-sessions:acquire', {
       turnKind: 'bootstrap',
@@ -1353,6 +1369,8 @@ export class HostedWorkspaceBroker {
   async skillControl(
     operation: ManagedRuntimeSkillControl,
   ): Promise<Record<string, unknown>> {
+    // The Worker refuses Skill reads while the packages change.
+    await this.options.packagesLoaded?.();
     return this.runtimeMetadataControl(operation);
   }
 

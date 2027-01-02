@@ -474,6 +474,7 @@ export function registerHostedLifecycleRoutes({
           // nothing reopens a v2-closed Session, so the owner is released
           // terminally here. The v1 detach below still keeps its owner
           // re-acquirable — that is the route a reload can actually follow.
+          await session.extensions?.settleLoading();
           await session.hooks?.close({ terminal: true });
           heldDrainUnproven =
             (await releaseOrphanedConfigOwners(session)) || heldDrainUnproven;
@@ -1057,6 +1058,7 @@ export function registerHostedCloseRoutes({
         // (R13-1) instead of being tombstoned under the id a reload recomputes.
         // The held-Runtime drain above ran first so a turn's background run no
         // longer fences the non-terminal mount handback (R14-2).
+        await session.extensions?.settleLoading();
         await session.hooks?.close({
           terminal: req.method === 'DELETE',
           detach: req.method === 'POST',

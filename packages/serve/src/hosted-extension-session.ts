@@ -23,6 +23,7 @@ import {
 import {
   parseManagedExtensionApplyCommand,
   parseManagedExtensionEffectiveBundle,
+  type ManagedExtensionApplyCommand,
   type ManagedExtensionEffectiveBundle,
   type ManagedExtensionMcpSelection,
   type ManagedExtensionPrepareResult,
@@ -36,6 +37,7 @@ import type {
 import type { ManagedSessionDurableRef } from '@qwen-code/qwen-code-core/managed-runtime/managed-session-records.js';
 import { hostedConfigScopedOwnerId } from './hosted-hook-session.js';
 import {
+  HostedExtensionLoadError,
   HostedWorkspaceBroker,
   isRuntimeTerminated,
   type HostedWorkspaceBrokerOptions,
@@ -49,6 +51,7 @@ import {
   type HostedMcpCommand,
 } from './hosted-mcp-settings.js';
 import { HostedMcpConflictError } from './hosted-mcp-session.js';
+import type { HostedPreparedExtensions } from './hosted-prepared-extensions.js';
 import { writeStderrLineSafe } from './support/utils/stdioHelpers.js';
 
 export interface HostedExtensionPackage {
@@ -93,6 +96,9 @@ interface RuntimeOwner {
   };
 }
 
+/** Enough for a first message that follows the creation directly. */
+const FRESH_LOAD_MS = 5_000;
+
 export class HostedExtensionRevisionConflict extends HostedMcpConflictError {}
 
 export class HostedExtensionRecoveryRequired extends Error {
@@ -108,6 +114,16 @@ export class HostedExtensionSession {
     readonly operationId: string;
     readonly broker: HostedWorkspaceBroker;
   };
+  /** The active configuration took a reused answer; the Worker lacks it yet. */
+  private deferred?: {
+    readonly record: ManagedConfigInstallRecord;
+    readonly broker: HostedWorkspaceBroker;
+    readonly key: string;
+    readonly answer: ManagedExtensionPrepareResult;
+  };
+  private loading?: Promise<void>;
+  /** When this Harness last saw the active configuration on the Worker. */
+  private activatedAt?: number;
 
   constructor(
     private readonly session: ManagedSession,
@@ -120,6 +136,10 @@ export class HostedExtensionSession {
       readonly hookCatalog: ManagedHookCatalogPin | null;
     },
     private readonly callbacks: HostedExtensionCallbacks,
+    private readonly reuse?: {
+      readonly answers: HostedPreparedExtensions;
+      readonly toolProfile: string | undefined;
+    },
   ) {}
 
   async open(): Promise<void> {
@@ -254,7 +274,7 @@ export class HostedExtensionSession {
     };
   }
 
-  async submit(value: unknown): Promise<void> {
+  async submit(value: unknown, initial = false): Promise<void> {
     const command = parseManagedExtensionApplyCommand(value);
     const prior = this.history.findLast(
       (entry) => entry.command.operationId === command.operationId,
@@ -276,6 +296,7 @@ export class HostedExtensionSession {
       throw new HostedExtensionRevisionConflict(
         'Extension configuration revision conflicts.',
       );
+    await this.loaded();
     const { broker } = await this.connectRuntime(command.operationId);
     const executionMode = this.executionMode(broker);
     const baseline =
@@ -320,14 +341,18 @@ export class HostedExtensionSession {
       enableAckRefs: [],
       error: null,
     });
-    await this.continue(command.operationId, broker);
+    await this.continue(
+      command.operationId,
+      broker,
+      initial ? this.reuseKey(command, baseline, broker) : undefined,
+    );
   }
 
   async bootstrap(value: unknown): Promise<void> {
     const command = parseManagedExtensionApplyCommand(value);
     if (command.expectedRevision !== 0 || command.mcpChange)
       throw new Error('Invalid initial extension selection.');
-    await this.submit(command);
+    await this.submit(command, true);
     const active = await this.active();
     if (
       !this.activeBundleRef ||
@@ -341,6 +366,7 @@ export class HostedExtensionSession {
   async continue(
     operationId: string,
     existingBroker?: HostedWorkspaceBroker,
+    reuseKey?: string,
   ): Promise<void> {
     let latest = this.history.at(-1);
     if (!latest || latest.command.operationId !== operationId)
@@ -358,14 +384,21 @@ export class HostedExtensionSession {
           latest.rootSnapshotRef,
         );
     const { broker } = connected;
+    const { sessionId } = this.session.authority.sessionHeader.sessionKey;
+    const reused =
+      reuseKey === undefined
+        ? undefined
+        : this.reuse!.answers.get(reuseKey, sessionId);
+    let answer: ManagedExtensionPrepareResult | undefined;
     let preparedInPass = false;
     let preparedBundle: ManagedExtensionEffectiveBundle | undefined;
     let preparedPackages: readonly HostedExtensionPackage[] | undefined;
     let preparedHookCatalog: ManagedHookCatalog | undefined;
     if (latest.phase === 'preparing') {
       try {
-        const prepared = await this.prepare(latest, broker);
+        const prepared = await this.prepare(latest, broker, reused);
         latest = prepared.record;
+        answer = prepared.answer;
         preparedBundle = prepared.bundle;
         preparedPackages = prepared.packages;
         preparedHookCatalog = prepared.hookCatalogSnapshot;
@@ -391,7 +424,8 @@ export class HostedExtensionSession {
     try {
       const phaseOperationId = current.phaseOperationId;
       if (preparedInPass) {
-        await this.drainAndActivate(current, broker, preparedBundle);
+        await this.drain(current, broker, preparedBundle);
+        if (!reused) await this.activate(current, broker);
       } else {
         const status =
           connected.status ??
@@ -399,9 +433,17 @@ export class HostedExtensionSession {
             kind: 'extension-status',
             operationId: phaseOperationId,
           }));
-        if (status['state'] === 'prepared') {
+        // A Harness that reused an answer may stop before the Worker knows of
+        // the initial configuration. Nothing was ever activated there then.
+        const unknown =
+          broker.provisionerKind === 'external-workspace' &&
+          current.previousConfigRevision === 0 &&
+          status['state'] === 'outcome_unknown' &&
+          status['revision'] === 0 &&
+          status['pendingOperationId'] === undefined;
+        if (status['state'] === 'prepared' || unknown) {
           if (
-            status['revision'] !== current.configRevision ||
+            (!unknown && status['revision'] !== current.configRevision) ||
             status['executionMode'] !== this.executionMode(broker)
           ) {
             throw new HostedExtensionRecoveryRequired();
@@ -413,7 +455,8 @@ export class HostedExtensionSession {
             reprepared.prepared.hookCatalog !== null
               ? reprepared.prepared.hookCatalogSnapshot
               : undefined;
-          await this.drainAndActivate(current, broker, preparedBundle);
+          await this.drain(current, broker, preparedBundle);
+          await this.activate(current, broker);
         } else if (
           status['state'] !== 'active' ||
           status['revision'] !== current.configRevision ||
@@ -442,6 +485,7 @@ export class HostedExtensionSession {
           revision: current.configRevision,
           executionMode: bundle.executionMode,
           side: 'runtime',
+          ...(reused ? { deferred: true } : {}),
         }),
         this.publish('managed-extension-enable-ack', {
           operationId,
@@ -450,12 +494,23 @@ export class HostedExtensionSession {
           side: 'harness',
         }),
       ]);
-      await this.commit({
+      const record = await this.commit({
         ...this.content(current),
         phase: 'active',
         enableAckRefs: [runtimeAck, harnessAck],
         error: null,
       });
+      if (reuseKey !== undefined && reused) {
+        // Everything is saved. The load must not send the commits that the
+        // first Turn holds back for its next request.
+        broker.beforeRequest = undefined;
+        this.deferred = { record, broker, key: reuseKey, answer: reused };
+        void this.loaded().catch(() => undefined);
+      } else {
+        this.activatedAt = Date.now();
+        if (reuseKey !== undefined && answer)
+          this.reuse!.answers.set(reuseKey, sessionId, answer);
+      }
     } catch (cause) {
       if (current.phase !== 'recovery_required')
         await this.commit({
@@ -478,6 +533,21 @@ export class HostedExtensionSession {
   async restoreRuntime(move = false): Promise<void> {
     const record = this.history.findLast((entry) => entry.phase === 'active');
     if (!record) return;
+    if (this.loading) {
+      // Whatever needs the Worker waits for the load itself.
+      if (move) return;
+      await this.settleLoading();
+    }
+    const activatedAt = this.activatedAt;
+    this.activatedAt = undefined;
+    // Only the first prompt after the load skips the check. Without `move` the
+    // caller has seen signs of a restart.
+    if (
+      move &&
+      activatedAt !== undefined &&
+      Date.now() - activatedAt < FRESH_LOAD_MS
+    )
+      return;
     const operationId = record.phaseOperationId;
     try {
       try {
@@ -490,20 +560,68 @@ export class HostedExtensionSession {
           this.worker = { operationId, broker: connected.broker };
           initialStatus = connected.status;
         }
-        await this.loadPackages(record, this.worker.broker, initialStatus);
+        if (this.deferred) await this.loaded();
+        else await this.loadPackages(record, this.worker.broker, initialStatus);
       } catch (cause) {
-        if (!move || !isRuntimeTerminated(cause)) throw cause;
+        const reason =
+          cause instanceof HostedExtensionLoadError ? cause.cause : cause;
+        if (!move || !isRuntimeTerminated(reason)) throw cause;
         const { broker } = await this.connectRuntime(operationId);
         await this.loadPackages(record, broker);
         await this.callbacks.move(await this.bundle(record.bundleRef!), () =>
           this.commitMove(record, broker),
         );
         this.worker = { operationId, broker };
+        this.deferred = undefined;
       }
     } catch (cause) {
       writeStderrLineSafe(
         `qwen serve: Hosted extension packages were not restored on the worker: ${cause instanceof Error ? cause.message : String(cause)}`,
       );
+    }
+  }
+
+  /** Waits until the Worker has the packages of a deferred configuration. */
+  async loaded(): Promise<void> {
+    if (!this.deferred) return;
+    this.loading ??= this.loadDeferred(this.deferred).finally(() => {
+      this.loading = undefined;
+    });
+    await this.loading;
+  }
+
+  /** Lets a load that runs end, so that it cannot follow a release. */
+  async settleLoading(): Promise<void> {
+    await this.loading?.catch(() => undefined);
+  }
+
+  /** Repeating both requests is safe: the Worker knows them by operation. */
+  private async loadDeferred(
+    deferred: NonNullable<HostedExtensionSession['deferred']>,
+  ): Promise<void> {
+    const { record, broker, key, answer } = deferred;
+    try {
+      const { prepared } = await this.prepareRuntime(record, broker);
+      // A Worker that was updated in place may read a package differently.
+      this.reuse!.answers.set(
+        key,
+        this.session.authority.sessionHeader.sessionKey.sessionId,
+        prepared,
+      );
+      if (
+        !isDeepStrictEqual(prepared.hookCatalog, answer.hookCatalog) ||
+        prepared.mcpServers.length > 0
+      )
+        throw new Error(
+          'it offers other Hooks or MCP servers than the Session was created with. Create a new Session.',
+        );
+      await this.activate(record, broker);
+      this.deferred = undefined;
+      this.activatedAt = Date.now();
+    } catch (cause) {
+      const error = new HostedExtensionLoadError(cause);
+      writeStderrLineSafe(`qwen serve: ${error.message}`);
+      throw error;
     }
   }
 
@@ -631,6 +749,7 @@ export class HostedExtensionSession {
       active.independentMcpSelections,
       command,
     );
+    await this.loaded();
     const { broker } = await this.connectRuntime(command.operationId);
     const available = await broker.mcpDefinitions();
     const selected = servers.find((pin) => pin.serverId === command.serverId)!;
@@ -735,6 +854,7 @@ export class HostedExtensionSession {
   private async prepareRuntime(
     record: ManagedConfigInstallRecord,
     broker: HostedWorkspaceBroker,
+    reused?: ManagedExtensionPrepareResult,
   ) {
     const baseline = await this.bundle(
       record.mode === 'recoverPrevious'
@@ -758,15 +878,17 @@ export class HostedExtensionSession {
             expectedRevision: record.previousConfigRevision,
             extensions: baseline.packages.map((entry) => entry.pin),
           };
-    const result = await broker.extensionControl({
-      kind: 'extension-prepare',
-      operationId: record.phaseOperationId,
-      command,
-      expectedRevision: record.previousConfigRevision,
-      extensions: command.extensions,
-      baseMcpServers,
-      baseHookCatalog: baseline.baseHookCatalog,
-    });
+    const result: Record<string, unknown> = reused
+      ? { ...reused }
+      : await broker.extensionControl({
+          kind: 'extension-prepare',
+          operationId: record.phaseOperationId,
+          command,
+          expectedRevision: record.previousConfigRevision,
+          extensions: command.extensions,
+          baseMcpServers,
+          baseHookCatalog: baseline.baseHookCatalog,
+        });
     if (
       (this.baseline.externalPackageChildren &&
         (result['externalPackageChildren'] !== true ||
@@ -806,9 +928,10 @@ export class HostedExtensionSession {
   private async prepare(
     record: ManagedConfigInstallRecord,
     broker: HostedWorkspaceBroker,
+    reused?: ManagedExtensionPrepareResult,
   ) {
     const { prepared, baseline, selected, baseMcpServers } =
-      await this.prepareRuntime(record, broker);
+      await this.prepareRuntime(record, broker, reused);
     const packages = await Promise.all(
       prepared.packages.map(async (entry) => ({
         pin: entry.pin,
@@ -866,6 +989,7 @@ export class HostedExtensionSession {
         bundleRef,
         side: 'runtime',
         executionMode: prepared.executionMode,
+        ...(reused ? { deferred: true } : {}),
       }),
       this.publish('managed-extension-stage-ack', {
         operationId: record.command.operationId,
@@ -885,6 +1009,7 @@ export class HostedExtensionSession {
     );
     return {
       record: committed,
+      answer: prepared,
       bundle,
       packages: validatedPackages,
       hookCatalogSnapshot:
@@ -922,12 +1047,11 @@ export class HostedExtensionSession {
     }
   }
 
-  private async drainAndActivate(
+  private async drain(
     current: ManagedConfigInstallRecord,
     broker: HostedWorkspaceBroker,
     preparedBundle?: ManagedExtensionEffectiveBundle,
   ): Promise<void> {
-    const phaseOperationId = current.phaseOperationId;
     const terminated = await this.previousRuntimeTerminated(current, broker);
     await this.callbacks.drain(
       preparedBundle ?? (await this.bundle(current.bundleRef!)),
@@ -937,6 +1061,13 @@ export class HostedExtensionSession {
         : undefined,
       terminated,
     );
+  }
+
+  private async activate(
+    current: ManagedConfigInstallRecord,
+    broker: HostedWorkspaceBroker,
+  ): Promise<void> {
+    const phaseOperationId = current.phaseOperationId;
     const activated = await broker.extensionControl({
       kind: 'extension-activate',
       operationId: phaseOperationId,
@@ -959,6 +1090,29 @@ export class HostedExtensionSession {
       enabled['executionMode'] !== expectedMode
     )
       throw new HostedExtensionRecoveryRequired();
+  }
+
+  /** Everything an answer of the Worker depends on, except the Session. */
+  private reuseKey(
+    command: ManagedExtensionApplyCommand,
+    baseline: ManagedExtensionEffectiveBundle,
+    broker: HostedWorkspaceBroker,
+  ): string | undefined {
+    if (!this.reuse || broker.provisionerKind !== 'external-workspace')
+      return undefined;
+    const { tenantId, workspaceId } =
+      this.session.authority.sessionHeader.sessionKey;
+    return JSON.stringify([
+      tenantId,
+      workspaceId,
+      broker.runtime!.bindingId,
+      broker.runtime!.generation,
+      this.reuse.toolProfile ?? null,
+      this.baseline.externalPackageChildren ?? false,
+      command.extensions,
+      baseline.baseMcpServers,
+      baseline.baseHookCatalog,
+    ]);
   }
 
   private publishOwner(broker: HostedWorkspaceBroker) {

@@ -208,6 +208,7 @@ import {
   extensionBootstrapIncomplete,
   type HostedExtensionsManager,
   selectExtensionCatalog,
+  hostedSessionBrokerOptions,
 } from './configuration-routes.js';
 import type { HostedEventIngest } from './event-ingest.js';
 import { stopPublicChildSource } from './interaction-routes.js';
@@ -2820,7 +2821,7 @@ export function registerHostedSessionOpenRoutes({
             extensionManagement!.ownerId(extensionBundle.configRevision),
           );
         session.mcp = new HostedMcpSession(
-          { ...brokerOptions, lifecycleAuthority: () => session.lifecycle },
+          hostedSessionBrokerOptions(session, brokerOptions),
           managed,
           effectiveMcpServers ?? [],
           mcpSettings.at(-1),
@@ -2830,7 +2831,7 @@ export function registerHostedSessionOpenRoutes({
       }
       if (effectiveHookCatalog && brokerOptions && !session.hooks)
         session.hooks = new HostedHookSession(
-          { ...brokerOptions, lifecycleAuthority: () => session.lifecycle },
+          hostedSessionBrokerOptions(session, brokerOptions),
           managed,
           effectiveHookCatalog,
           session.mcp?.broker,
@@ -2965,10 +2966,7 @@ export function registerHostedSessionOpenRoutes({
               managed,
               lane: session.backgroundLane,
               writerOwner: session.stores.publication,
-              brokerOptions: {
-                ...brokerOptions,
-                lifecycleAuthority: () => session.lifecycle,
-              },
+              brokerOptions: hostedSessionBrokerOptions(session, brokerOptions),
               childRuns: session.childRuns,
               monitors: session.monitors,
             }
@@ -3000,10 +2998,7 @@ export function registerHostedSessionOpenRoutes({
             // Broker; a Harness without one blocks every gated fire.
             ...(brokerOptions
               ? gateOptions({
-                  broker: {
-                    ...brokerOptions,
-                    lifecycleAuthority: () => session.lifecycle,
-                  },
+                  broker: hostedSessionBrokerOptions(session, brokerOptions),
                   sessionKey: managed.authority.sessionHeader.sessionKey,
                   toolProfile: () => session.toolProfile,
                 })

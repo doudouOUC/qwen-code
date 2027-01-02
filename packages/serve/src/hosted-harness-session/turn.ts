@@ -1130,7 +1130,10 @@ export async function executeHostedTurn(
           workflowLaunch === undefined &&
           ((session.toolProfile && brokerOptions) || session.memory)
             ? new HostedWorkspaceToolTurn(
-                brokerOptions,
+                brokerOptions && {
+                  ...brokerOptions,
+                  packagesLoaded: async () => session.extensions?.loaded(),
+                },
                 session.managed,
                 harness,
                 promptId,

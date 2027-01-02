@@ -18,6 +18,11 @@ export interface ManagedExtensionRuntimeConfiguration {
 export const MANAGED_EXTENSION_LINUX_CAPABILITY_DIGEST = `sha256:${createHash('sha256').update('managed-extension-execution/1;linux-process-tree/1').digest('hex')}`;
 export const MANAGED_EXTENSION_DEVELOPER_CAPABILITY_DIGEST = `sha256:${createHash('sha256').update('managed-extension-execution/1;darwin-developer-process-group/1').digest('hex')}`;
 
+/** The Worker's Hook catalog of the packages that one Session selected. */
+export function extensionHookCatalogId(runtimeSessionId: string): string {
+  return `extensions:${createHash('sha256').update(JSON.stringify(runtimeSessionId)).digest('hex').slice(0, 32)}`;
+}
+
 export function parseManagedExtensionRuntimeConfiguration(
   value: unknown,
   capabilityDigest: string,
