@@ -225,9 +225,15 @@ import {
   useSidebarSecondaryCatalogs,
 } from './use-sidebar-secondary-catalogs';
 import {
+  resolveSessionAttention,
   resolveSessionTreePreview,
+  type SessionTreeChildStatusCounts,
   type SessionTreeRenderOptions,
 } from './sessionTree';
+import {
+  LiveChildTreeSummaryRecorder,
+  useLiveChildTreeSummarySync,
+} from './use-live-child-tree-summary';
 import {
   SessionTreeToggleButton,
   renderSessionTreeRows,
@@ -397,6 +403,7 @@ import {
   getScheduledTaskRunTitle,
   isScheduledTaskSession,
   withScheduledTaskRoots,
+  type ScheduledTaskContinuationByRun,
 } from './scheduled-task-session-groups';
 import { SESSION_GROUP_COLORS } from './sessionColorGroups';
 import {
@@ -538,6 +545,8 @@ interface ActionSheetTarget {
   ambiguousId?: boolean;
   workspaceLabel?: string;
   childSessionCount?: number;
+  childStatusCounts?: SessionTreeChildStatusCounts;
+  childrenFromTree?: boolean;
   stack?: SessionStackInfo;
   returnFocusEl?: HTMLElement | null;
 }
@@ -2151,8 +2160,16 @@ export function WebShellSidebar({
     | 'standalone'
     | 'workspaceLabel'
     | 'childSessionCount'
+    | 'childStatusCounts'
+    | 'childrenFromTree'
     | 'stack'
   > | null>(null);
+  const childSummaryStore = useLiveChildTreeSummarySync(
+    actionSheetTarget,
+    detailsDialogTarget,
+    setActionSheetTarget,
+    setDetailsDialogTarget,
+  );
   const [actionSheetGroupsLoading, setActionSheetGroupsLoading] =
     useState(false);
   const [renameDialogTarget, setRenameDialogTarget] = useState<{
@@ -3962,12 +3979,13 @@ export function WebShellSidebar({
     activityTrackingEntries,
   ]);
   const collapsedSessionStatus = useMemo(() => {
-    if (statusSessions.some((session) => session.isWaitingForPermission)) {
-      return 'approval' as const;
+    let needsInput = false;
+    for (const session of statusSessions) {
+      const attention = resolveSessionAttention(session);
+      if (attention === 'approval') return 'approval' as const;
+      if (attention === 'input') needsInput = true;
     }
-    if (statusSessions.some((session) => session.isWaitingForUserQuestion)) {
-      return 'question' as const;
-    }
+    if (needsInput) return 'question' as const;
     if (
       statusSessions.some((session) =>
         completedUnreadIds.has(getIdentityForSession(session)),
@@ -7223,6 +7241,7 @@ export function WebShellSidebar({
                 detailsReadOnly,
               )}
               childSessionCount={tree?.childCount || undefined}
+              childStatusCounts={tree?.childStatusCounts}
               stack={getSessionStackDetails(
                 session,
                 detailsStack,
@@ -7243,9 +7262,7 @@ export function WebShellSidebar({
               // The starting spinner outranks the run dots, not the
               // actionable approval/question cues.
               statusLabel={
-                liveStarting &&
-                !session.isWaitingForPermission &&
-                !session.isWaitingForUserQuestion
+                liveStarting && !resolveSessionAttention(session)
                   ? t('live.state.starting')
                   : undefined
               }
@@ -7532,9 +7549,7 @@ export function WebShellSidebar({
         status: bgStatus,
         useActionSheet,
         detailed,
-        hasAttention: Boolean(
-          session.isWaitingForPermission || session.isWaitingForUserQuestion,
-        ),
+        hasAttention: Boolean(attention),
         liveStarting,
       });
       const actions = buildSessionActions(session, standalone, options);
@@ -7583,6 +7598,8 @@ export function WebShellSidebar({
           ambiguousId: options.ambiguousId,
           workspaceLabel: standalone ? t('sidebar.noWorkspace') : undefined,
           childSessionCount: tree?.childCount || undefined,
+          childStatusCounts: tree?.childStatusCounts,
+          childrenFromTree: Boolean(tree),
           stack: stackInfo,
           returnFocusEl: triggerEl ?? null,
         });
@@ -7746,6 +7763,13 @@ export function WebShellSidebar({
             ) : null
           }
         >
+          {!standalone && tree ? (
+            <LiveChildTreeSummaryRecorder
+              store={childSummaryStore}
+              identity={sessionIdentity}
+              tree={tree}
+            />
+          ) : null}
           {isEditing && showRename ? (
             renameEditor
           ) : (
@@ -7957,6 +7981,9 @@ export function WebShellSidebar({
                                                 : undefined,
                                               childSessionCount:
                                                 tree?.childCount || undefined,
+                                              childStatusCounts:
+                                                tree?.childStatusCounts,
+                                              childrenFromTree: Boolean(tree),
                                               stack: stackInfo,
                                             });
                                           },
@@ -7985,6 +8012,7 @@ export function WebShellSidebar({
     },
     [
       buildSessionActions,
+      childSummaryStore,
       sessionDragProps,
       editingRecent,
       selectionMode,
@@ -8059,7 +8087,7 @@ export function WebShellSidebar({
     (
       treeSessions: readonly DaemonSessionSummary[],
       runsAsRoots = false,
-      continuationByRun?: ReadonlyMap<string, number>,
+      continuationByRun?: ScheduledTaskContinuationByRun,
     ) =>
       buildSessionTreeSection<{
         renameFormDisabled?: boolean;
@@ -8168,7 +8196,7 @@ export function WebShellSidebar({
       kind: SessionSection['kind'] = 'recent',
     ) => {
       const waiting =
-        kind === 'color' || kind === 'group'
+        kind !== 'recent'
           ? groupedScheduledTaskWaiting(section.sessions, t)
           : undefined;
       const tree = buildSessionTreeRows(
@@ -9541,6 +9569,8 @@ export function WebShellSidebar({
       | 'standalone'
       | 'workspaceLabel'
       | 'childSessionCount'
+      | 'childStatusCounts'
+      | 'childrenFromTree'
       | 'stack'
     >,
   ) => {
@@ -9606,13 +9636,11 @@ export function WebShellSidebar({
         sheetCwd,
         sheetReadOnly,
       ),
-      childSessionCount: target.childSessionCount,
+      ...childSummaryStore.fieldsFor(target),
       // Mirror the desktop details popover: the starting spinner outranks run
       // dots, not actionable approval/question cues.
       statusLabel:
-        liveStarting &&
-        !session.isWaitingForPermission &&
-        !session.isWaitingForUserQuestion
+        liveStarting && !resolveSessionAttention(session)
           ? t('live.state.starting')
           : undefined,
       suppressStatusDot: liveStarting,
@@ -9976,6 +10004,7 @@ export function WebShellSidebar({
             workspaceLabel={actionSheetModel?.workspaceLabel}
             parentSession={actionSheetModel?.parentSession}
             childSessionCount={actionSheetModel?.childSessionCount}
+            childStatusCounts={actionSheetModel?.childStatusCounts}
             stack={actionSheetModel?.stack}
             readOnly={actionSheetModel?.readOnly}
             showDetails={sessionActionItems.has('details')}
@@ -10002,6 +10031,7 @@ export function WebShellSidebar({
                 workspaceLabel={detailsDialogModel.workspaceLabel}
                 parentSession={detailsDialogModel.parentSession}
                 childSessionCount={detailsDialogModel.childSessionCount}
+                childStatusCounts={detailsDialogModel.childStatusCounts}
                 stack={detailsDialogModel.stack}
                 readOnly={detailsDialogModel.readOnly}
                 onRefreshPr={detailsDialogModel.onRefreshPr}

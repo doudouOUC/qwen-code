@@ -5,6 +5,8 @@ import {
   buildSessionTree,
   countSessionTreeRoots,
   findSessionTreeRootIndex,
+  isValidSessionTreeChildStatusCounts,
+  resolveSessionAttention,
   readSessionTreeExpanded,
   resolveSessionTreePreview,
   resolveSessionTreeVisibleRootCount,
@@ -565,6 +567,289 @@ describe('buildSessionTree', () => {
       isSessionUnread: unread,
     });
     expect(rows[0]!.childStatus).toBe('input');
+    expect(rows[0]!.childStatusCounts).toEqual({
+      total: 2,
+      running: 0,
+      approval: 0,
+      input: 1,
+      continuation: 0,
+      error: 0,
+      unread: 1,
+      idle: 0,
+    });
+  });
+
+  it('computes mutually exclusive childStatusCounts summing to total and attaches them only to parents', () => {
+    const unreadIds = new Set(['u-1', 'u-2']);
+    const children = [
+      session('r-1', 'p', { hasActivePrompt: true }),
+      session('r-2', 'p', { hasRunningBackgroundTasks: true }),
+      session('a-1', 'p', {
+        isWaitingForPermission: true,
+        hasActivePrompt: true,
+      }),
+      session('q-1', 'p', { isWaitingForUserQuestion: true }),
+      session('e-1', 'p', { hasTurnError: true }),
+      session('u-1', 'p'),
+      session('u-2', 'p'),
+      session('i-1', 'p'),
+      session('i-2', 'p'),
+      session('i-3', 'p'),
+    ];
+    const summary = summarizeSessionTreeChildStatus(children, (s) =>
+      unreadIds.has(s.sessionId),
+    );
+    expect(summary).toEqual({
+      status: 'approval',
+      count: 1,
+      counts: {
+        total: 10,
+        running: 2,
+        approval: 1,
+        input: 1,
+        continuation: 0,
+        error: 1,
+        unread: 2,
+        idle: 3,
+      },
+    });
+    const { total, ...buckets } = summary.counts;
+    expect(Object.values(buckets).reduce((sum, n) => sum + n, 0)).toBe(total);
+
+    const rows = buildSessionTree(
+      [session('solo'), session('p'), ...children],
+      {
+        isSessionUnread: (s) => unreadIds.has(s.sessionId),
+      },
+    );
+    expect(rows[0]!.childStatusCounts).toBeUndefined();
+    expect(rows[1]!.childStatusCounts).toEqual(summary.counts);
+  });
+
+  it('rejects invalid childStatusCounts shapes and bucket sums', () => {
+    const valid = {
+      total: 3,
+      running: 1,
+      approval: 0,
+      input: 0,
+      continuation: 0,
+      error: 1,
+      unread: 0,
+      idle: 1,
+    };
+    expect(isValidSessionTreeChildStatusCounts(valid, 3)).toBe(true);
+    expect(isValidSessionTreeChildStatusCounts(valid, 4)).toBe(false);
+    expect(isValidSessionTreeChildStatusCounts(undefined, 3)).toBe(false);
+    expect(
+      isValidSessionTreeChildStatusCounts({ ...valid, running: -1 }, 3),
+    ).toBe(false);
+    expect(
+      isValidSessionTreeChildStatusCounts({ ...valid, running: Number.NaN }, 3),
+    ).toBe(false);
+    expect(
+      isValidSessionTreeChildStatusCounts({ ...valid, running: 1.5 }, 3),
+    ).toBe(false);
+    // Buckets sum to 4 while total claims 3.
+    expect(isValidSessionTreeChildStatusCounts({ ...valid, idle: 2 }, 3)).toBe(
+      false,
+    );
+  });
+
+  it('rolls up generic needsContinuation children without a scheduled-task id set', () => {
+    const goal = {
+      status: 'complete',
+      objective: 'done',
+      updatedAt: '2026-01-01',
+    } as const;
+    const rows = buildSessionTree([
+      session('parent'),
+      session('continuation-child', 'parent', {
+        needsContinuation: true,
+        goal,
+      }),
+      session('idle-child', 'parent', { goal }),
+    ]);
+    expect(rows[0]!.childStatus).toBe('continuation');
+    expect(rows[0]!.childStatusCount).toBe(1);
+    expect(rows[0]!.completedChildGoals).toBeUndefined();
+    expect(rows[0]!.childStatusCounts).toEqual({
+      total: 2,
+      running: 0,
+      approval: 0,
+      input: 0,
+      continuation: 1,
+      error: 0,
+      unread: 0,
+      idle: 1,
+    });
+
+    const guarded = buildSessionTree([
+      session('parent-running'),
+      session('running-continuation', 'parent-running', {
+        needsContinuation: true,
+        hasActivePrompt: true,
+      }),
+      session('background-continuation', 'parent-running', {
+        needsContinuation: true,
+        backgroundTurn: true,
+      }),
+    ]);
+    expect(guarded[0]!.childStatusCounts).toMatchObject({
+      total: 2,
+      running: 1,
+      continuation: 0,
+      idle: 1,
+    });
+
+    const errored = buildSessionTree([
+      session('parent-error'),
+      session('failed-continuation', 'parent-error', {
+        needsContinuation: true,
+        hasTurnError: true,
+      }),
+    ]);
+    expect(errored[0]!.childStatus).toBe('continuation');
+    expect(errored[0]!.childStatusCounts).toMatchObject({
+      total: 1,
+      continuation: 1,
+      error: 0,
+    });
+
+    const explicitContinuation = summarizeSessionTreeChildStatus(
+      [
+        session('explicit-error', 'run', {
+          needsContinuation: true,
+          hasTurnError: true,
+        }),
+      ],
+      undefined,
+      new Set(['explicit-error']),
+    );
+    expect(explicitContinuation.counts).toMatchObject({
+      total: 1,
+      continuation: 1,
+      error: 0,
+    });
+
+    const explicitGuarded = summarizeSessionTreeChildStatus(
+      [
+        session('explicit-running', 'run', {
+          hasActivePrompt: true,
+        }),
+        session('explicit-background', 'run', {
+          backgroundTurn: true,
+        }),
+      ],
+      undefined,
+      new Set(['explicit-running', 'explicit-background']),
+    );
+    expect(explicitGuarded.counts).toMatchObject({
+      total: 2,
+      running: 1,
+      continuation: 0,
+      idle: 1,
+    });
+  });
+
+  it('keeps activeWorkState unknown and unsupported children out of idle and hides goal completion', () => {
+    const goal = {
+      status: 'complete',
+      objective: 'done',
+      updatedAt: '2026-01-01',
+    } as const;
+    const rows = buildSessionTree([
+      session('parent-unknown'),
+      session('unknown-child', 'parent-unknown', {
+        activeWorkState: 'unknown',
+        goal,
+      }),
+      session('unsupported-child', 'parent-unknown', {
+        activeWorkState: 'unsupported',
+        goal,
+      }),
+      session('idle-goal-child', 'parent-unknown', { goal }),
+    ]);
+    expect(rows[0]!.childStatus).toBeNull();
+    expect(rows[0]!.completedChildGoals).toBeUndefined();
+    expect(rows[0]!.childStatusCounts).toEqual({
+      total: 3,
+      running: 0,
+      approval: 0,
+      input: 0,
+      continuation: 0,
+      error: 0,
+      unread: 0,
+      idle: 1,
+      unknown: 2,
+    });
+    expect(
+      isValidSessionTreeChildStatusCounts(rows[0]!.childStatusCounts, 3),
+    ).toBe(true);
+    expect(
+      isValidSessionTreeChildStatusCounts(
+        { ...rows[0]!.childStatusCounts!, unknown: 3 },
+        3,
+      ),
+    ).toBe(false);
+  });
+
+  it('uses pendingInteractions fallback only while attention flags are undefined', () => {
+    expect(
+      resolveSessionAttention(
+        session('permission', undefined, {
+          pendingInteractions: [
+            {
+              kind: 'permission',
+              requestId: 'req',
+              createdAt: '2026-01-01T00:00:00Z',
+              action: { title: 'run_shell_command' },
+              options: [],
+            },
+          ],
+        }),
+      ),
+    ).toBe('approval');
+    expect(
+      resolveSessionAttention(
+        session('question', undefined, { pendingInteractionCount: 1 }),
+      ),
+    ).toBe('input');
+    expect(
+      resolveSessionAttention(
+        session('resolved', undefined, {
+          isWaitingForPermission: false,
+          isWaitingForUserQuestion: false,
+          pendingInteractionCount: 1,
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('classifies exact continuationSessionIds in one pass without stealing unrelated idle children', () => {
+    const errorAndCont = session('c-1', 'run-1', {
+      hasTurnError: true,
+      needsContinuation: true,
+    });
+    const pureIdle = session('c-2', 'run-1');
+    const summary = summarizeSessionTreeChildStatus(
+      [errorAndCont, pureIdle],
+      undefined,
+      new Set(['c-1']),
+    );
+    expect(summary).toEqual({
+      status: 'continuation',
+      count: 1,
+      counts: {
+        total: 2,
+        running: 0,
+        approval: 0,
+        input: 0,
+        continuation: 1,
+        error: 0,
+        unread: 0,
+        idle: 1,
+      },
+    });
   });
 
   it('counts, slices, and indexes expanded trees by top-level root budget', () => {

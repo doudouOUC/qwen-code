@@ -23,6 +23,42 @@ export type SessionTreeChildStatus =
   | 'unread'
   | null;
 
+export interface SessionTreeChildStatusCounts {
+  total: number;
+  running: number;
+  approval: number;
+  input: number;
+  continuation: number;
+  error: number;
+  unread: number;
+  idle: number;
+  /** Present only when children report `activeWorkState` unknown/unsupported. */
+  unknown?: number;
+}
+
+export function isValidSessionTreeChildStatusCounts(
+  counts: SessionTreeChildStatusCounts | undefined,
+  expectedTotal: number,
+): counts is SessionTreeChildStatusCounts {
+  if (!counts || counts.total !== expectedTotal) return false;
+  const buckets = [
+    counts.running,
+    counts.approval,
+    counts.input,
+    counts.continuation,
+    counts.error,
+    counts.unread,
+    counts.idle,
+    counts.unknown ?? 0,
+  ];
+  return (
+    buckets.every(
+      (value) =>
+        Number.isFinite(value) && Number.isInteger(value) && value >= 0,
+    ) && buckets.reduce((sum, value) => sum + value, 0) === counts.total
+  );
+}
+
 const CHILD_STATUS_RANK: Record<
   Exclude<SessionTreeChildStatus, null>,
   number
@@ -51,6 +87,8 @@ export interface SessionTreeOptions {
   forceExpandedParentIds?: ReadonlySet<string>;
   /** Reports whether a child session has an unread completed turn. */
   isSessionUnread?: (session: DaemonSessionSummary) => boolean;
+  /** Child session IDs needing scheduled-task continuation. */
+  continuationSessionIds?: ReadonlySet<string>;
   /**
    * Stacked-session relations derived once for the whole workspace page. Child
    * rows are ordered bottom → top where the evidence relates them; the map is
@@ -77,6 +115,7 @@ export interface SessionTreeRow {
   isLastChild: boolean;
   childStatus: SessionTreeChildStatus;
   childStatusCount?: number;
+  childStatusCounts?: SessionTreeChildStatusCounts;
   completedChildGoals?: number;
   /** Present only when the session belongs to a stack of two or more. */
   stack?: SessionStackInfo;
@@ -90,6 +129,7 @@ export interface SessionTreeRenderOptions {
   isLastChild: boolean;
   childStatus: SessionTreeChildStatus;
   childStatusCount?: number;
+  childStatusCounts?: SessionTreeChildStatusCounts;
   completedChildGoals?: number;
   stack?: SessionStackInfo;
   onToggle: () => void;
@@ -107,27 +147,52 @@ function countCompletedGoals(children: readonly DaemonSessionSummary[]) {
   return completed;
 }
 
+export function resolveSessionAttention(
+  session: Pick<
+    DaemonSessionSummary,
+    | 'isWaitingForPermission'
+    | 'isWaitingForUserQuestion'
+    | 'pendingInteractions'
+    | 'pendingInteractionCount'
+  >,
+): 'approval' | 'input' | null {
+  if (session.isWaitingForPermission) return 'approval';
+  if (session.isWaitingForUserQuestion) return 'input';
+  if (
+    session.isWaitingForPermission !== undefined ||
+    session.isWaitingForUserQuestion !== undefined
+  ) {
+    return null;
+  }
+  if (
+    session.pendingInteractions?.some(
+      (request) => request.kind === 'permission',
+    )
+  ) {
+    return 'approval';
+  }
+  if (
+    session.pendingInteractions?.length ||
+    (session.pendingInteractionCount ?? 0) > 0
+  ) {
+    return 'input';
+  }
+  return null;
+}
+
 function childStatusOf(
   child: DaemonSessionSummary,
   isUnread?: SessionTreeOptions['isSessionUnread'],
+  continuationSessionIds?: ReadonlySet<string>,
 ): SessionTreeChildStatus {
-  if (child.isWaitingForPermission === true) return 'approval';
-  if (child.isWaitingForUserQuestion === true) return 'input';
+  const attention = resolveSessionAttention(child);
+  if (attention) return attention;
   if (
-    child.isWaitingForPermission === undefined &&
-    child.isWaitingForUserQuestion === undefined
+    continuationSessionIds?.has(child.sessionId) &&
+    !hasLiveWork(child) &&
+    !child.backgroundTurn
   ) {
-    if (
-      child.pendingInteractions?.some(
-        (request) => request.kind === 'permission',
-      )
-    )
-      return 'approval';
-    if (
-      child.pendingInteractions?.length ||
-      (child.pendingInteractionCount ?? 0) > 0
-    )
-      return 'input';
+    return 'continuation';
   }
   const running = hasLiveWork(child);
   if (child.needsContinuation && !running && !child.backgroundTurn) {
@@ -141,19 +206,47 @@ function childStatusOf(
 export function summarizeSessionTreeChildStatus(
   children: readonly DaemonSessionSummary[],
   isSessionUnread?: SessionTreeOptions['isSessionUnread'],
-) {
+  continuationSessionIds?: ReadonlySet<string>,
+): {
+  status: SessionTreeChildStatus;
+  count: number;
+  counts: SessionTreeChildStatusCounts;
+} {
+  const counts: SessionTreeChildStatusCounts = {
+    total: children.length,
+    running: 0,
+    approval: 0,
+    input: 0,
+    continuation: 0,
+    error: 0,
+    unread: 0,
+    idle: 0,
+  };
   let status: SessionTreeChildStatus = null;
   let count = 0;
+  let unknown = 0;
   for (const child of children) {
-    const next = childStatusOf(child, isSessionUnread);
-    if (!next) continue;
+    const next = childStatusOf(child, isSessionUnread, continuationSessionIds);
+    if (!next) {
+      if (
+        child.activeWorkState === 'unknown' ||
+        child.activeWorkState === 'unsupported'
+      ) {
+        unknown += 1;
+      } else {
+        counts.idle += 1;
+      }
+      continue;
+    }
+    counts[next] += 1;
     if (next === status) count++;
     else if (!status || CHILD_STATUS_RANK[next] < CHILD_STATUS_RANK[status]) {
       status = next;
       count = 1;
     }
   }
-  return { status, count };
+  if (unknown > 0) counts.unknown = unknown;
+  return { status, count, counts };
 }
 
 function previewChildren(
@@ -169,6 +262,7 @@ function previewChildren(
     focusedChildSessionId,
     menuAnchorSessionId,
     isSessionUnread,
+    continuationSessionIds,
   } = options;
   if (!childLimit || ordered.length <= childLimit) return { visible: ordered };
   const requestedCount = options.childVisibleCounts?.get(parentId);
@@ -202,7 +296,11 @@ function previewChildren(
   }
   const ranked = ordered.map((child) => {
     const pinned = isPinned(child);
-    const status = childStatusOf(child, isSessionUnread);
+    const status = childStatusOf(
+      child,
+      isSessionUnread,
+      continuationSessionIds,
+    );
     return {
       child,
       status,
@@ -258,6 +356,7 @@ export function buildSessionTree(
   const expandedParentIds = options.expandedParentIds;
   const forceExpandedParentIds = options.forceExpandedParentIds;
   const isSessionUnread = options.isSessionUnread;
+  const continuationSessionIds = options.continuationSessionIds;
   const rootIds = new Set<string>();
   for (const session of sessions) {
     if (!session.parentSessionId) rootIds.add(session.sessionId);
@@ -281,8 +380,15 @@ export function buildSessionTree(
         children.length > 0 &&
         (expandedParentIds?.has(session.sessionId) === true ||
           forceExpandedParentIds?.has(session.sessionId) === true);
-      const { status: childStatus, count: childStatusCount } =
-        summarizeSessionTreeChildStatus(children, isSessionUnread);
+      const {
+        status: childStatus,
+        count: childStatusCount,
+        counts: childStatusCounts,
+      } = summarizeSessionTreeChildStatus(
+        children,
+        isSessionUnread,
+        continuationSessionIds,
+      );
       rows.push({
         session,
         depth: 0,
@@ -291,8 +397,12 @@ export function buildSessionTree(
         isLastChild: false,
         childStatus,
         childStatusCount,
+        ...(children.length > 0 ? { childStatusCounts } : {}),
         completedChildGoals:
-          !expanded && !childStatus && children.length > 0
+          !expanded &&
+          !childStatus &&
+          (childStatusCounts.unknown ?? 0) === 0 &&
+          children.length > 0
             ? countCompletedGoals(children)
             : undefined,
         ...(stacks?.get(session.sessionId)

@@ -254,7 +254,9 @@ an exact count if the daemon ever exposes a child total per summary.
   `activity-model.ts`, let unpinned child sessions that require intervention
   (`isWaitingForPermission`, `isWaitingForUserQuestion`, or `hasTurnError`) pass
   `isActivityEligible` while keeping idle/running/unread children filtered as
-  before.
+  before. Persistent multi-status rollup, hover/sheet/dialog breakdowns, and
+  narrow-width adaptation are specified in
+  [ws-subsession-status-summary.md](ws-subsession-status-summary.md).
 - **Auto-expand active child's parent without polluting storage.** Accept
   `activeSessionId` in `useSessionTree`: when the active session is a child
   whose parent is present in the list, temporarily expand that parent without
@@ -318,6 +320,9 @@ an exact count if the daemon ever exposes a child total per summary.
 - A collapsed parent displays a visible child count badge; when a child needs
   approval, input, hits an error, runs, or has unread completion, the collapsed
   parent badge and accessible label reflect the highest-priority child state.
+  The persistent multi-status rollup in
+  [ws-subsession-status-summary.md](ws-subsession-status-summary.md) extends this
+  badge to both collapsed and expanded states.
 - Unpinned child sessions waiting for approval/input or hitting a turn error
   appear in Activity attention, while idle/active/unread unpinned children stay
   excluded.

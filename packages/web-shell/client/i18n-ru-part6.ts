@@ -306,8 +306,8 @@ export const RU_PART6: Record<
   'sessionsOverview.filter.all': 'Все',
   'sessionsOverview.filter.attention': 'Требует внимания',
   'sessionsOverview.filter.running': 'Выполняется',
-  'sessionsOverview.filter.idle': 'Ожидание',
-  'sessionsOverview.status.idle': 'Ожидание',
+  'sessionsOverview.filter.idle': 'Простой',
+  'sessionsOverview.status.idle': 'Простой',
   'sessionsOverview.details': (v) => `Сведения о ${v?.name ?? ''}`,
   'sessionsOverview.sessionCount': (v) =>
     `${v?.total ?? 0} ${ruPlural(v?.total, 'сессия', 'сессии', 'сессий')}`,

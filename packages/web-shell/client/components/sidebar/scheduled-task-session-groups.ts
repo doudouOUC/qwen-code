@@ -68,9 +68,14 @@ export function isScheduledTaskSession(session: DaemonSessionSummary): boolean {
   );
 }
 
+export type ScheduledTaskContinuationByRun = ReadonlyMap<
+  string,
+  ReadonlySet<string>
+>;
+
 export function withScheduledTaskRoots(
   tree: SessionTreeControllers,
-  continuationByRun?: ReadonlyMap<string, number>,
+  continuationByRun?: ScheduledTaskContinuationByRun,
 ): SessionTreeControllers {
   return {
     ...tree,
@@ -88,24 +93,22 @@ export function withScheduledTaskRoots(
         runs.set(session.sessionId, session);
         return { ...session, parentSessionId: undefined };
       });
+      const continuationSessionIds = new Set<string>();
+      if (continuationByRun) {
+        for (const childIds of continuationByRun.values()) {
+          for (const childId of childIds) continuationSessionIds.add(childId);
+        }
+      }
       return tree
-        .buildRows(groupSessions, { revealEditingParent: true })
+        .buildRows(groupSessions, {
+          revealEditingParent: true,
+          ...(continuationSessionIds.size > 0
+            ? { continuationSessionIds }
+            : {}),
+        })
         .map((row) => {
           const run = runs.get(row.session.sessionId);
-          const result = run ? { ...row, session: run } : row;
-          const count = continuationByRun?.get(row.session.sessionId);
-          if (
-            count &&
-            row.childStatus !== 'approval' &&
-            row.childStatus !== 'input'
-          ) {
-            return {
-              ...result,
-              childStatus: 'continuation' as const,
-              childStatusCount: count,
-            };
-          }
-          return result;
+          return run ? { ...row, session: run } : row;
         });
     },
   };

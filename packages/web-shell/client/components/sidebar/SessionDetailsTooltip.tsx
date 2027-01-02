@@ -110,6 +110,8 @@ import {
   SessionStatusIcon,
   resolveSidebarSessionStatus,
 } from './SessionStatusIcon';
+import { SessionDetailsChildStatusBreakdown } from './SessionDetailsChildStatusBreakdown';
+import type { SessionTreeChildStatusCounts } from './sessionTree';
 import styles from './WebShellSidebar.module.css';
 import { resolveSessionDetailsCollisionBoundary } from './sessionDetailsCollisionBoundary';
 import {
@@ -138,6 +140,7 @@ export interface SessionDetailsContentProps {
   workspaceLabel?: string;
   parentSession?: SessionDetailsParentInfo;
   childSessionCount?: number;
+  childStatusCounts?: SessionTreeChildStatusCounts;
   /** Full stacked-session chain, bottom → top; hidden when omitted. */
   stack?: SessionStackDetails;
   /** Optional catalog sessions for stack retarget derivation (defaults to passive catalog cache). */
@@ -696,6 +699,7 @@ export function SessionDetailsContent({
   workspaceLabel,
   parentSession,
   childSessionCount,
+  childStatusCounts,
   stack,
   stackSessions,
   onSendSyncFollowUp,
@@ -1131,8 +1135,9 @@ export function SessionDetailsContent({
     );
   // The unread dot can refer to an earlier turn. Don't describe live
   // concurrent work as finished just because that dot still takes priority.
+  const resolvedStatus = resolveSidebarSessionStatus(session, completedUnread);
   const waiting =
-    session.isWaitingForPermission || session.isWaitingForUserQuestion;
+    resolvedStatus === 'approval' || resolvedStatus === 'question';
   const retryLabel = session.retryStatus
     ? formatRetryStatusLabel(session.retryStatus, t)
     : undefined;
@@ -1157,26 +1162,25 @@ export function SessionDetailsContent({
   const backgroundSuffix = session.hasRunningBackgroundTasks
     ? ` · ${t('background.running')}`
     : '';
-  const status = session.isWaitingForPermission
-    ? `${t('sessionsOverview.status.needsApproval')}${backgroundSuffix}`
-    : session.isWaitingForUserQuestion
-      ? `${t('sessionsOverview.status.askUserQuestion')}${backgroundSuffix}`
-      : backgroundOnly
-        ? t('background.running')
-        : hasTurnError
-          ? t('sessionsOverview.status.error')
-          : completedUnread && !concurrentBackground
-            ? t('sidebar.completedUnread')
-            : session.hasActivePrompt
-              ? `${retrying && retryLabel ? retryLabel : runningLabel}${backgroundSuffix}`
-              : session.activeWorkState === 'active'
-                ? t('sidebar.activeWork')
-                : session.activeWorkState === 'unknown'
-                  ? t('sidebar.activityUnknown')
-                  : `${t('sessionsOverview.status.idle')} · ${t('sidebar.clients', { count: session.clientCount ?? 0 })}`;
-  const statusIconKind = suppressStatusDot
-    ? null
-    : resolveSidebarSessionStatus(session, completedUnread);
+  const status =
+    resolvedStatus === 'approval'
+      ? `${t('sessionsOverview.status.needsApproval')}${backgroundSuffix}`
+      : resolvedStatus === 'question'
+        ? `${t('sessionsOverview.status.askUserQuestion')}${backgroundSuffix}`
+        : backgroundOnly
+          ? t('background.running')
+          : hasTurnError
+            ? t('sessionsOverview.status.error')
+            : completedUnread && !concurrentBackground
+              ? t('sidebar.completedUnread')
+              : session.hasActivePrompt
+                ? `${retrying && retryLabel ? retryLabel : runningLabel}${backgroundSuffix}`
+                : session.activeWorkState === 'active'
+                  ? t('sidebar.activeWork')
+                  : session.activeWorkState === 'unknown'
+                    ? t('sidebar.activityUnknown')
+                    : `${t('sessionsOverview.status.idle')} · ${t('sidebar.clients', { count: session.clientCount ?? 0 })}`;
+  const statusIconKind = suppressStatusDot ? null : resolvedStatus;
   // The row time follows the selected sort order, not necessarily a chat.
   const lastChatStamp = hasBackgroundTasks
     ? resolveLastChatTimestamp(session)
@@ -1501,13 +1505,10 @@ export function SessionDetailsContent({
           );
         })()}
       {childSessionCount != null && childSessionCount > 0 && (
-        <div
-          className={styles.sessionDetailsRow}
-          data-web-shell-session-details-children=""
-        >
-          <ListTreeIcon aria-hidden="true" />
-          <span>{t('sidebar.subSessions', { count: childSessionCount })}</span>
-        </div>
+        <SessionDetailsChildStatusBreakdown
+          childSessionCount={childSessionCount}
+          childStatusCounts={childStatusCounts}
+        />
       )}
       {stack && stack.size >= 2 && (
         <div
@@ -1741,6 +1742,7 @@ interface SessionDetailsTooltipProps {
   workspaceLabel?: string;
   parentSession?: SessionDetailsParentInfo;
   childSessionCount?: number;
+  childStatusCounts?: SessionTreeChildStatusCounts;
   stack?: SessionStackDetails;
   stackSessions?: readonly DaemonSessionSummary[];
   onSendSyncFollowUp?: StackSyncFollowUpHandler;
@@ -1769,6 +1771,7 @@ export function SessionDetailsTooltip({
   workspaceLabel,
   parentSession,
   childSessionCount,
+  childStatusCounts,
   stack,
   stackSessions,
   onSendSyncFollowUp,
@@ -2282,6 +2285,7 @@ export function SessionDetailsTooltip({
           workspaceLabel={workspaceLabel}
           parentSession={parentSession}
           childSessionCount={childSessionCount}
+          childStatusCounts={childStatusCounts}
           stack={stack}
           stackSessions={stackSessions}
           onSendSyncFollowUp={onSendSyncFollowUp}

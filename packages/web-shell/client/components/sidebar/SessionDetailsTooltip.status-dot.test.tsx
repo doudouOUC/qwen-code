@@ -26,6 +26,25 @@ afterEach(() => {
 describe('SessionDetailsTooltip suppressStatusDot', () => {
   it.each([
     [
+      { hasActivePrompt: true, pendingInteractionCount: 1 },
+      undefined,
+      undefined,
+      'User input needed',
+      'sessionQuestionDot',
+    ],
+    [
+      {
+        hasActivePrompt: true,
+        isWaitingForUserQuestion: false,
+        isWaitingForPermission: false,
+        pendingInteractionCount: 1,
+      },
+      undefined,
+      undefined,
+      'Running',
+      'sessionStatusDotRunning',
+    ],
+    [
       { hasActivePrompt: true },
       'Preparing voice chat…',
       true,

@@ -36,6 +36,54 @@ async function maybeShot(
   await page.screenshot({ path: join(SHOT_DIR, filename) });
 }
 
+test('keeps the parent title and actions reachable with large localized status labels @smoke', async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('qwen-code-web-shell-font-scale', 'xxlarge');
+  });
+  const parent = makeSession('root', 'Mobile review', {
+    hasActivePrompt: true,
+    isWaitingForPermission: true,
+  });
+  const children = Array.from({ length: 24 }, (_, i) =>
+    makeSession(`child-${i}`, `Task ${i}`, {
+      parentSessionId: parent.sessionId,
+      ...(i < 12
+        ? { needsContinuation: true }
+        : { isWaitingForUserQuestion: true }),
+    }),
+  );
+  const scenario = createWebShellDaemonScenario({
+    workspaceCwd: WORKSPACE_CWD,
+    sessions: [parent, ...children],
+  });
+  await installMockDaemon(page, scenario, { baseURL });
+  await page.goto('/?language=ru&instanceId=host&instanceType=dsw');
+  await page
+    .getByRole('button', { name: 'Переключить меню', exact: true })
+    .tap();
+  const row = page
+    .locator('aside [data-has-tree-toggle="true"]')
+    .filter({ hasText: 'Mobile review' })
+    .first();
+  const title = row.locator('[data-web-shell-session-title]');
+  await expect(title).toBeVisible();
+  expect((await title.boundingBox())!.width).toBeGreaterThan(24);
+  expect(
+    await row.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await expect(row.locator('[data-child-total="24"]')).toBeVisible();
+  await maybeShot(page, `${testInfo.project.name}-drawer-large-status.png`);
+  await row.getByRole('button', { name: 'Ещё действия' }).tap();
+  await expect(
+    page.locator(
+      '[data-web-shell-session-action-sheet] [data-web-shell-session-details-children]',
+    ),
+  ).toBeVisible();
+});
+
 test('enlarges session tree touch toggle, indents children, and shows mobile parent breadcrumb @smoke', async ({
   page,
 }, testInfo) => {
@@ -85,7 +133,11 @@ test('enlarges session tree touch toggle, indents children, and shows mobile par
   const badge = row('Mobile Parent Task').locator(
     '[data-web-shell-session-tree-count]',
   );
-  await expect(badge).toHaveText('1·2');
+  await expect(badge).toHaveText('1 2');
+  await expect(badge.locator('[data-child-status-segment="input"]')).toHaveText(
+    '1',
+  );
+  await expect(badge.locator('[data-child-total="2"]')).toHaveText('2');
   await expect(badge).toHaveAccessibleName(
     '2 sub-sessions · User input needed: 1',
   );

@@ -80,6 +80,30 @@ const { WebShellSidebar } = await import('./WebShellSidebar');
 installSidebarDomShims();
 
 describe('resolveSidebarSessionStatus', () => {
+  it('matches the pending approval label when the daemon omits waiting flags', () => {
+    const session = makeSession('pending', {
+      hasActivePrompt: true,
+      pendingInteractions: [
+        {
+          kind: 'permission',
+          requestId: 'req',
+          createdAt: '2026-01-01T00:00:00Z',
+          action: { title: 'run_shell_command' },
+          options: [],
+        },
+      ],
+    });
+    const row = deriveSidebarRowStatus(
+      session,
+      false,
+      false,
+      getTranslator('en'),
+    );
+    expect(row.attention?.short).toBe('Approval');
+    expect(row.statusIconKind).toBe('approval');
+    expect(row.dotLabel).toBeUndefined();
+  });
+
   it('follows the canonical precedence order across all session states', () => {
     const retryStatus = {
       attempt: 2,
@@ -447,6 +471,47 @@ describe('deriveSidebarRowStatus label precedence', () => {
     const derived = deriveSidebarRowStatus(concurrent, true, false, t);
     expect(derived.statusIconKind).toBe('unread');
     expect(derived.dotLabel).toBe(t('sidebar.completedUnread'));
+  });
+
+  it('derives pendingInteractions fallback attention consistently in rows and status icons', () => {
+    const pendingInput = makeSession('pending-input', {
+      pendingInteractionCount: 1,
+      needsContinuation: true,
+    });
+    const inputDerived = deriveSidebarRowStatus(pendingInput, false, false, t);
+    expect(inputDerived.needsUserInput).toBe(true);
+    expect(inputDerived.attention?.short).toBe(
+      t('sidebar.userInputNeededShort'),
+    );
+    expect(inputDerived.statusIconKind).toBe('question');
+    expect(inputDerived.needsContinuation).toBe(false);
+    expect(resolveSidebarSessionStatus(pendingInput, false)).toBe('question');
+
+    const pendingApproval = makeSession('pending-approval', {
+      pendingInteractions: [
+        {
+          kind: 'permission',
+          requestId: 'req',
+          createdAt: '2026-01-01T00:00:00Z',
+          action: { title: 'run_shell_command' },
+          options: [],
+        },
+      ],
+    });
+    const approvalDerived = deriveSidebarRowStatus(
+      pendingApproval,
+      false,
+      false,
+      t,
+    );
+    expect(approvalDerived.needsUserInput).toBe(false);
+    expect(approvalDerived.attention?.short).toBe(
+      t('sidebar.waitingForApprovalShort'),
+    );
+    expect(approvalDerived.statusIconKind).toBe('approval');
+    expect(resolveSidebarSessionStatus(pendingApproval, false)).toBe(
+      'approval',
+    );
   });
 
   it('keeps the retry label over the plain running name with concurrent background work', () => {

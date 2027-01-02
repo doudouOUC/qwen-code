@@ -129,7 +129,10 @@ export interface SessionTreeControllers {
   /** Rows for one surface (a flat list or one group section). */
   buildRows: (
     sessions: readonly DaemonSessionSummary[],
-    options?: { revealEditingParent?: boolean },
+    options?: {
+      revealEditingParent?: boolean;
+      continuationSessionIds?: ReadonlySet<string>;
+    },
   ) => SessionTreeRow[];
   /** Per-row state to hand to the session row renderer. */
   renderOptions: (row: SessionTreeRow) => SessionTreeRenderOptions;
@@ -496,6 +499,9 @@ export function useSessionTree(
           ? { forceExpandedParentIds: expandedForRender }
           : {}),
         ...(isSessionUnread ? { isSessionUnread } : {}),
+        ...(options?.continuationSessionIds
+          ? { continuationSessionIds: options.continuationSessionIds }
+          : {}),
         stacks,
       };
       return buildSessionTree(sessions, treeOptions);
@@ -524,6 +530,9 @@ export function useSessionTree(
       childStatus: row.childStatus,
       childStatusCount: row.childStatusCount,
       completedChildGoals: row.completedChildGoals,
+      ...(row.childStatusCounts
+        ? { childStatusCounts: row.childStatusCounts }
+        : {}),
       ...(row.stack ? { stack: row.stack } : {}),
       onToggle: () => toggle(row.session.sessionId),
       onRowFocus: (element: HTMLElement) =>

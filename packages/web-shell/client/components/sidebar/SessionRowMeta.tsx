@@ -4,7 +4,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { GitBranchIcon } from 'lucide-react';
+import { CirclePlayIcon, GitBranchIcon } from 'lucide-react';
 import styles from './WebShellSidebar.module.css';
 
 function cx(...classes: Array<string | false | null | undefined>) {
@@ -456,7 +456,14 @@ export function SessionRowMeta({
       aria-label={continuationLabel}
       data-web-shell-session-continuation
     >
-      {continuationShortLabel}
+      <span className={styles.sessionContinuationLabel}>
+        {continuationShortLabel}
+      </span>
+      <CirclePlayIcon
+        className={styles.sessionContinuationIcon}
+        size={13}
+        aria-hidden="true"
+      />
     </span>
   ) : null;
 

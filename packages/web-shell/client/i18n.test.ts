@@ -831,12 +831,18 @@ describe('web-shell i18n catalog', () => {
     }
   });
 
-  it('localizes the sidebar continuation badge in Arabic', () => {
-    // The badge arrived from main after the Arabic catalog was split; a
-    // missing entry falls back to EN inside an otherwise RTL label.
-    const t = getTranslator('ar');
-    expect(t('sidebar.continuationNeeded')).toBe('يلزم متابعة التنفيذ');
-    expect(t('sidebar.continuationNeededShort')).toBe('متابعة');
+  it('localizes the sidebar continuation badge in Arabic and Russian', () => {
+    // The badge arrived from main after the Arabic and Russian catalogs were
+    // split; a missing entry falls back to EN inside an otherwise localized
+    // label.
+    const ar = getTranslator('ar');
+    expect(ar('sidebar.continuationNeeded')).toBe('يلزم متابعة التنفيذ');
+    expect(ar('sidebar.continuationNeededShort')).toBe('متابعة');
+    const ru = getTranslator('ru');
+    expect(ru('sidebar.continuationNeeded')).toBe(
+      'Требуется продолжить выполнение',
+    );
+    expect(ru('sidebar.continuationNeededShort')).toBe('Продолжить');
   });
 
   it.each([

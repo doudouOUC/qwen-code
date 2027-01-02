@@ -70,6 +70,8 @@ export const RU_PART4: Record<
   'sidebar.clients': (v) =>
     `${v?.count ?? 0} ${ruPlural(v?.count, 'клиент', 'клиента', 'клиентов')}`,
   'sidebar.running': 'Выполняется',
+  'sidebar.continuationNeeded': 'Требуется продолжить выполнение',
+  'sidebar.continuationNeededShort': 'Продолжить',
   'retryStatus.compact': (v) => {
     const reason = v?.['reason'];
     const rawAttempt = Number(v?.attempt ?? 0);

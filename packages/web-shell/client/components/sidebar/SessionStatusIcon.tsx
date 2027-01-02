@@ -18,6 +18,7 @@ import {
   formatRetryShortLabel,
   formatRetryStatusLabel,
 } from './retry-status-label';
+import { resolveSessionAttention } from './sessionTree';
 import { RunningRingIcon } from '../ui/running-ring';
 import styles from './WebShellSidebar.module.css';
 
@@ -65,20 +66,20 @@ export function deriveSidebarRowStatus(
   const concurrentBackground =
     Boolean(session.hasActivePrompt) &&
     Boolean(session.hasRunningBackgroundTasks);
-  const needsUserInput =
-    !session.isWaitingForPermission &&
-    Boolean(session.isWaitingForUserQuestion);
-  const attention = session.isWaitingForPermission
-    ? {
-        full: t('sidebar.waitingForApproval'),
-        short: t('sidebar.waitingForApprovalShort'),
-      }
-    : needsUserInput
+  const status = resolveSidebarSessionStatus(session, completedUnread);
+  const needsUserInput = status === 'question';
+  const attention =
+    status === 'approval'
       ? {
-          full: t('sidebar.userInputNeeded'),
-          short: t('sidebar.userInputNeededShort'),
+          full: t('sidebar.waitingForApproval'),
+          short: t('sidebar.waitingForApprovalShort'),
         }
-      : null;
+      : needsUserInput
+        ? {
+            full: t('sidebar.userInputNeeded'),
+            short: t('sidebar.userInputNeededShort'),
+          }
+        : null;
   const retryLabel = session.retryStatus
     ? formatRetryStatusLabel(session.retryStatus, t)
     : undefined;
@@ -110,9 +111,7 @@ export function deriveSidebarRowStatus(
           full: retryLabel,
         }
       : null;
-  const statusIconKind = liveStarting
-    ? null
-    : resolveSidebarSessionStatus(session, completedUnread);
+  const statusIconKind = liveStarting ? null : status;
   const showUnread = statusIconKind === 'unread';
   const showError = statusIconKind === 'error';
   const secondaryStatusBadge = showError
@@ -132,7 +131,7 @@ export function deriveSidebarRowStatus(
     ? t('sidebar.completedUnread')
     : showError
       ? t('sessionsOverview.status.error')
-      : running
+      : running && !attention
         ? busyLabel
         : undefined;
   return {
@@ -155,6 +154,8 @@ export type SidebarSessionStatusSource = Pick<
   DaemonSessionSummary,
   | 'isWaitingForPermission'
   | 'isWaitingForUserQuestion'
+  | 'pendingInteractions'
+  | 'pendingInteractionCount'
   | 'hasActivePrompt'
   | 'hasRunningBackgroundTasks'
   | 'activeWorkState'
@@ -166,8 +167,8 @@ export function resolveSidebarSessionStatus(
   session: SidebarSessionStatusSource,
   completedUnread: boolean,
 ): SidebarSessionStatusKind | null {
-  if (session.isWaitingForPermission) return 'approval';
-  if (session.isWaitingForUserQuestion) return 'question';
+  const attention = resolveSessionAttention(session);
+  if (attention) return attention === 'approval' ? 'approval' : 'question';
   if (!session.hasActivePrompt && session.hasRunningBackgroundTasks) {
     return 'background';
   }

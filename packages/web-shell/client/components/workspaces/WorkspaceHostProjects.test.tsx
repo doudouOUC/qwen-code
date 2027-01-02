@@ -440,6 +440,8 @@ describe('WorkspaceHostHeading / OtherHostProjects', () => {
     expect(openSession).not.toHaveBeenCalled();
     const child = task.querySelector<HTMLElement>('[title="Review one PR"]')!;
     expect(child.getAttribute('data-session-tree-depth')).toBe('1');
+    expect(row.getAttribute('data-has-tree-toggle')).toBe('true');
+    expect(child.getAttribute('data-has-tree-toggle')).toBeNull();
     // Same geometry as the focused host: the toggle sits in the run's gutter
     // and the child's title lines up with the run's.
     for (const treeRow of [row, child]) {
