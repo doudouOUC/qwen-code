@@ -1781,8 +1781,6 @@ export const ZH_TW: Record<string, MessageValue> = {
   'contextUsage.sampledAt': (v) => `讀取於 ${v?.time}`,
   'contextUsage.samples': (v) => `最近 ${v?.count} 次讀數`,
   'contextUsage.beforeCompression': '距自動壓縮還剩',
-  'contextUsage.composition': '估算明細',
-  'contextUsage.ofUsed': '佔已用量',
   'contextUsage.tokens': 'tokens',
   'contextUsage.used': '已用',
   'contextUsage.accessibleUsage': (v) => `已用 ${v?.used} / ${v?.total} tokens`,

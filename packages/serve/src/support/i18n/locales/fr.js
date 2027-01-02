@@ -2057,6 +2057,26 @@ export default {
   Skills: 'Compétences',
   Messages: 'Messages',
   'Startup context': 'Contexte de démarrage',
+  'MCP server instructions': 'Instructions du serveur MCP',
+  'Agent roster': 'Liste des agents',
+  Environment: 'Environnement',
+  'Git snapshot': 'Instantané de Git',
+  'Deferred tools': 'Outils à chargement différé',
+  Other: 'Autres',
+  'Base system prompt': 'Invite système de base',
+  'Media guidance': 'Consignes pour les contenus multimédias',
+  'Appended system prompt': 'Invite système ajoutée',
+  'Instruction files and auto memory are shown and counted separately.':
+    'Les fichiers d’instructions et la mémoire automatique sont affichés séparément, avec un décompte de jetons par catégorie.',
+  'Auto-memory instructions': 'Instructions de la mémoire automatique',
+  'Pending catalog update (next turn)':
+    'Mise à jour du catalogue en attente (prochain tour)',
+  'Pending catalog snapshot (next turn)':
+    'Instantané du catalogue en attente (prochain tour)',
+  'Memory catalog update': 'Mise à jour du catalogue de la mémoire',
+  'Memory catalog snapshot': 'Instantané du catalogue de la mémoire',
+  'Skill listing': 'Fiche de la compétence',
+  'Loaded body (~{{tokens}} tokens)': 'Contenu chargé (~{{tokens}} jetons)',
   Unattributed: 'Non attribué',
   'Cached prefix': 'Préfixe en cache',
   'Run /context detail for per-item breakdown.':

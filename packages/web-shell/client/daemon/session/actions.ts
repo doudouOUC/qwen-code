@@ -1483,6 +1483,21 @@ export function createDaemonSessionActions({
     return applied;
   }
 
+  const supportsContextUsageContent = () =>
+    getCapabilities()?.features.includes('session_context_usage_content');
+  const getContextUsageItem: NonNullable<
+    DaemonSessionActions['getContextUsageItem']
+  > = async (opts) => {
+    const session = sessionRef.current;
+    if (!session) throw new Error('Daemon session is not connected');
+    if (!supportsContextUsageContent())
+      throw new Error('Context inspection is not supported');
+    return withActionTimeout(
+      session.contextUsageItem(opts),
+      'Load context usage item timed out',
+    );
+  };
+
   const actions: DaemonSessionActions = {
     setDaemonActivePrompt(
       active,
@@ -3883,6 +3898,10 @@ export function createDaemonSessionActions({
           'load_context',
         );
       }
+    },
+
+    get getContextUsageItem() {
+      return supportsContextUsageContent() ? getContextUsageItem : undefined;
     },
 
     async getContextUsage(opts) {

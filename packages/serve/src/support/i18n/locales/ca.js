@@ -2076,6 +2076,26 @@ export default {
   Skills: 'Habilitats',
   Messages: 'Missatges',
   'Startup context': "Context d'inici",
+  'MCP server instructions': 'Instruccions del servidor MCP',
+  'Agent roster': 'Llista d’agents',
+  Environment: 'Entorn',
+  'Git snapshot': 'Instantània de Git',
+  'Deferred tools': 'Eines de càrrega diferida',
+  Other: 'Altres',
+  'Base system prompt': 'Missatge base del sistema',
+  'Media guidance': 'Indicacions per al contingut multimèdia',
+  'Appended system prompt': 'Missatge del sistema afegit',
+  'Instruction files and auto memory are shown and counted separately.':
+    'Els fitxers d’instruccions i la memòria automàtica es mostren per separat, cadascun amb el seu recompte de tokens.',
+  'Auto-memory instructions': 'Instruccions de la memòria automàtica',
+  'Pending catalog update (next turn)':
+    'Actualització pendent del catàleg (torn següent)',
+  'Pending catalog snapshot (next turn)':
+    'Instantània pendent del catàleg (torn següent)',
+  'Memory catalog update': 'Actualització del catàleg de memòria',
+  'Memory catalog snapshot': 'Instantània del catàleg de memòria',
+  'Skill listing': 'Entrada de l’habilitat',
+  'Loaded body (~{{tokens}} tokens)': 'Cos carregat (~{{tokens}} tokens)',
   Unattributed: 'No atribuït',
   'Cached prefix': 'Prefix en memòria cau',
   'Run /context detail for per-item breakdown.':

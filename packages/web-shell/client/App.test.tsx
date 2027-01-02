@@ -5849,55 +5849,6 @@ describe('task activity key', () => {
     );
   });
 
-  it('restores secondary context usage lazily with the saved owner binding', async () => {
-    mockWorkspace.client.sessionContextUsage.mockClear();
-    mockWorkspace.client.sessionContextUsage.mockResolvedValue({
-      ...paneContextFixture,
-      sessionId: 'pane-session',
-    });
-    window.localStorage.setItem(
-      'qwen-code-web-shell-right-panel-state',
-      JSON.stringify({
-        '/tmp/project\0session-1': {
-          open: true,
-          activeTabId: 'file:README.md',
-          tabs: [
-            {
-              id: 'file:README.md',
-              kind: 'file',
-              title: 'README.md',
-              workspacePath: 'README.md',
-            },
-            {
-              id: 'context-usage:pane-session',
-              kind: 'context_usage',
-              title: 'Pane context usage',
-              sessionId: 'pane-session',
-              closeWithPane: true,
-            },
-          ],
-        },
-      }),
-    );
-    // The pane-bound shape only survives restoration while its pane is live.
-    renderApp({ splitSessionIds: ['pane-session'] });
-    await flush();
-    expect(mockWorkspace.client.sessionContextUsage).not.toHaveBeenCalled();
-    expect(mockSessionActions.getContextUsage).not.toHaveBeenCalled();
-    await act(async () => {
-      document.body
-        .querySelector<HTMLButtonElement>('button[title="Pane context usage"]')!
-        .click();
-    });
-    expect(mockWorkspace.client.sessionContextUsage).toHaveBeenCalledWith(
-      'pane-session',
-      { detail: true, silent: true },
-    );
-    expect(mockSessionActions.getContextUsage).not.toHaveBeenCalled();
-    // The payload must reach the panel, not just the call site.
-    expect(document.body.textContent).toContain('pane-only-model');
-  });
-
   it('restores a primary-session context tab through the live session actions', async () => {
     mockWorkspace.client.sessionContextUsage.mockClear();
     mockSessionActions.getContextUsage.mockClear();

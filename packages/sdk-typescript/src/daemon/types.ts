@@ -20,6 +20,13 @@ import {
   type PermissionMode,
 } from '../types/permission-mode.js';
 import type { DaemonCleanupSnapshot } from './cleanup-types.js';
+import type { DaemonContextStartupDetail } from './context-usage-types.js';
+export type {
+  ContextUsageInspectCategory,
+  DaemonContextStartupDetail,
+  DaemonSessionContextUsageItemOptions,
+  DaemonSessionContextUsageItemStatus,
+} from './context-usage-types.js';
 import type {
   DaemonExtensionInstallType,
   DaemonExtensionOriginSource,
@@ -3791,6 +3798,7 @@ export interface DaemonContextToolDetail {
 }
 
 export interface DaemonContextMemoryDetail {
+  key?: string;
   path: string;
   tokens: number;
   /**
@@ -3819,6 +3827,8 @@ export interface DaemonSessionContextUsage {
   instructionFiles?: DaemonContextMemoryDetail[];
   memoryFiles: DaemonContextMemoryDetail[];
   skills: DaemonContextSkillDetail[];
+  skillToolDefinitionTokens?: number;
+  startupContextItems?: DaemonContextStartupDetail[];
   isEstimated?: boolean;
   showDetails?: boolean;
 }

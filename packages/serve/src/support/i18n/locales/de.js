@@ -2045,6 +2045,26 @@ export default {
   Skills: 'Fähigkeiten',
   Messages: 'Nachrichten',
   'Startup context': 'Startkontext',
+  'MCP server instructions': 'Anweisungen des MCP-Servers',
+  'Agent roster': 'Agentenliste',
+  Environment: 'Umgebung',
+  'Git snapshot': 'Git-Momentaufnahme',
+  'Deferred tools': 'Bei Bedarf geladene Tools',
+  Other: 'Sonstiges',
+  'Base system prompt': 'Basis-System-Prompt',
+  'Media guidance': 'Hinweise zum Umgang mit Medien',
+  'Appended system prompt': 'Angehängter System-Prompt',
+  'Instruction files and auto memory are shown and counted separately.':
+    'Anweisungsdateien und Auto-Speicher werden getrennt angezeigt. Ihre Tokens werden separat gezählt.',
+  'Auto-memory instructions': 'Anweisungen für den Auto-Speicher',
+  'Pending catalog update (next turn)':
+    'Ausstehende Katalogaktualisierung (nächste Runde)',
+  'Pending catalog snapshot (next turn)':
+    'Ausstehende Momentaufnahme des Katalogs (nächste Runde)',
+  'Memory catalog update': 'Aktualisierung des Speicherkatalogs',
+  'Memory catalog snapshot': 'Momentaufnahme des Speicherkatalogs',
+  'Skill listing': 'Eintrag in der Fähigkeitenliste',
+  'Loaded body (~{{tokens}} tokens)': 'Geladener Inhalt (~{{tokens}} Tokens)',
   Unattributed: 'Nicht zugeordnet',
   'Cached prefix': 'Cache-Präfix',
   'Run /context detail for per-item breakdown.':

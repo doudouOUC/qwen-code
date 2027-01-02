@@ -1931,8 +1931,6 @@ ${v.url}`
   'contextUsage.sampledAt': (v) => `読み取り時刻 ${v?.time}`,
   'contextUsage.samples': (v) => `最終 ${v?.count} 件の読み取り`,
   'contextUsage.beforeCompression': '自動圧縮まで',
-  'contextUsage.composition': '推定内訳',
-  'contextUsage.ofUsed': '% / 使用トークン',
   'contextUsage.tokens': 'トークン',
   'contextUsage.used': '使用済み',
   'contextUsage.viewDetails': '詳細を表示',

@@ -3580,6 +3580,10 @@ export class LlmChat {
     }
   }
 
+  getSessionStartContext(): string | undefined {
+    return this.sessionStartContext;
+  }
+
   setSessionStartContext(extraInstruction: string) {
     const trimmed = extraInstruction.trim();
     if (!trimmed) {

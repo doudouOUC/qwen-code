@@ -1621,6 +1621,26 @@ export default {
   Skills: 'スキル',
   Messages: 'メッセージ',
   'Startup context': '起動時コンテキスト',
+  'MCP server instructions': 'MCP サーバーの指示',
+  'Agent roster': 'エージェント一覧',
+  Environment: '環境',
+  'Git snapshot': 'Git のスナップショット',
+  'Deferred tools': '遅延読み込みツール',
+  Other: 'その他',
+  'Base system prompt': '基本のシステムプロンプト',
+  'Media guidance': 'メディアの取り扱いに関する指針',
+  'Appended system prompt': '追加のシステムプロンプト',
+  'Instruction files and auto memory are shown and counted separately.':
+    '指示ファイルと自動メモリは個別に表示され、トークン数も別々に集計されます。',
+  'Auto-memory instructions': '自動メモリの指示',
+  'Pending catalog update (next turn)': 'カタログの更新（次のターンで反映）',
+  'Pending catalog snapshot (next turn)':
+    'カタログのスナップショット（次のターンで反映）',
+  'Memory catalog update': 'メモリカタログの更新',
+  'Memory catalog snapshot': 'メモリカタログのスナップショット',
+  'Skill listing': 'スキル一覧の項目',
+  'Loaded body (~{{tokens}} tokens)':
+    '読み込み済みの本文（約 {{tokens}} トークン）',
   Unattributed: '未分類',
   'Cached prefix': 'プレフィックスキャッシュ',
   'Run /context detail for per-item breakdown.':

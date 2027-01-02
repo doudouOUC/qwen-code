@@ -41,6 +41,7 @@ import type {
   ACPToolCall,
   TurnCollapseHead,
 } from '../adapters/types';
+import type { TranscriptContextInspector } from './artifacts/contextUsageView';
 import type { PermissionRequest } from '../adapters/types';
 import {
   groupParallelAgents as groupParallelAgentsBase,
@@ -210,6 +211,7 @@ export interface MessageListProps {
   pendingApproval: PermissionRequest | null;
   /** Run /context detail, exactly like typing it (context-usage panels). */
   onShowContextDetail?: () => void;
+  contextInspector?: TranscriptContextInspector;
   /** Open a context instruction file in a read-only preview. */
   onOpenMemoryFile?: (
     file: DaemonContextMemoryDetail,
@@ -3684,6 +3686,7 @@ export const MessageList = memo(
       terminalBackgroundShellTaskIds,
       pendingApproval,
       onShowContextDetail,
+      contextInspector,
       onOpenMemoryFile,
       onImagePreview,
       onAttachmentPreview,
@@ -6981,6 +6984,7 @@ export const MessageList = memo(
               deleteMessageDisabled={deletion?.active}
               pendingApproval={pendingApproval}
               onShowContextDetail={onShowContextDetail}
+              contextInspector={contextInspector}
               onOpenMemoryFile={onOpenMemoryFile}
               onImagePreview={onImagePreview}
               onAttachmentPreview={onAttachmentPreview}
@@ -7115,6 +7119,7 @@ export const MessageList = memo(
         transcriptRenderMode,
         handleAutomaticAgentExpansionChange,
         onShowContextDetail,
+        contextInspector,
         onOpenMemoryFile,
         displayItems,
         scrollToMessage,

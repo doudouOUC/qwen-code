@@ -1530,6 +1530,97 @@ describe('SystemMessage — context usage instruction files', () => {
       'SPAN',
     );
   });
+
+  it('prefers inspection for keyed files in a matching session and falls back for legacy rows', () => {
+    const status = contextUsageStatus();
+    status.usage.instructionFiles!.unshift({
+      key: '0:RULES.md',
+      path: 'RULES.md',
+      absolutePath: '/repo/.qwen/worktrees/task/RULES.md',
+      tokens: 3,
+    });
+    const inspect = vi.fn();
+    const onOpenMemoryFile = vi.fn();
+    const matching = render(
+      <SystemMessage
+        content={serializeContextUsageMessage(status)}
+        variant="info"
+        data={createContextUsageMessageData(status)}
+        contextInspector={{ sessionId: 's-1', inspect }}
+        onOpenMemoryFile={onOpenMemoryFile}
+      />,
+    );
+    const inspectButton = Array.from(
+      matching.querySelectorAll<HTMLButtonElement>('button'),
+    ).find((button) => button.textContent === 'Inspect');
+    expect(inspectButton).toBeTruthy();
+    act(() => inspectButton!.click());
+    expect(inspect).toHaveBeenCalledWith({
+      category: 'systemPrompt',
+      itemKey: 'base',
+      label: 'System prompt',
+    });
+    act(() =>
+      matching
+        .querySelector<HTMLButtonElement>('button[title="RULES.md"]')!
+        .click(),
+    );
+    expect(inspect).toHaveBeenLastCalledWith({
+      category: 'instructionFiles',
+      itemKey: '0:RULES.md',
+      label: 'RULES.md',
+    });
+    expect(onOpenMemoryFile).not.toHaveBeenCalled();
+    act(() =>
+      matching
+        .querySelector<HTMLButtonElement>('button[title="AGENTS.md"]')!
+        .click(),
+    );
+    expect(onOpenMemoryFile).toHaveBeenCalledTimes(1);
+
+    const mismatchedOpen = vi.fn();
+    const mismatched = render(
+      <SystemMessage
+        content={serializeContextUsageMessage(status)}
+        variant="info"
+        data={createContextUsageMessageData(status)}
+        contextInspector={{ sessionId: 'other', inspect: vi.fn() }}
+        onOpenMemoryFile={mismatchedOpen}
+      />,
+    );
+    expect(
+      Array.from(mismatched.querySelectorAll('button')).some(
+        (button) => button.textContent === 'Inspect',
+      ),
+    ).toBe(false);
+    act(() =>
+      mismatched
+        .querySelector<HTMLButtonElement>('button[title="AGENTS.md"]')!
+        .click(),
+    );
+    expect(mismatchedOpen).toHaveBeenCalledTimes(1);
+
+    const missingOpen = vi.fn();
+    const missingSessionStatus = {
+      ...status,
+      sessionId: undefined as unknown as string,
+    };
+    const missing = render(
+      <SystemMessage
+        content={serializeContextUsageMessage(missingSessionStatus)}
+        variant="info"
+        data={createContextUsageMessageData(missingSessionStatus)}
+        contextInspector={{ sessionId: 's-1', inspect: vi.fn() }}
+        onOpenMemoryFile={missingOpen}
+      />,
+    );
+    act(() =>
+      missing
+        .querySelector<HTMLButtonElement>('button[title="AGENTS.md"]')!
+        .click(),
+    );
+    expect(missingOpen).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('SystemMessage — DaemonStatusCardsContext boundary', () => {

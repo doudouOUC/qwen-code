@@ -1969,11 +1969,13 @@ export const ZH: Messages = {
   'contextUsage.skills': 'Skills',
   'contextUsage.systemPrompt': '系统提示词',
   'contextUsage.title': '上下文使用情况',
-  'contextUsage.sampledAt': (v) => `读取于 ${v?.time}`,
-  'contextUsage.samples': (v) => `最近 ${v?.count} 次读数`,
+  ...(import.meta.env.MODE === 'transcript'
+    ? {}
+    : {
+        'contextUsage.sampledAt': (v) => `读取于 ${v?.time}`,
+        'contextUsage.samples': (v) => `最近 ${v?.count} 次读数`,
+      }),
   'contextUsage.beforeCompression': '距自动压缩还剩',
-  'contextUsage.composition': '估算明细',
-  'contextUsage.ofUsed': '占已用量',
   'contextUsage.tokens': 'tokens',
   'contextUsage.used': '已用',
   'contextUsage.viewDetails': '查看明细',

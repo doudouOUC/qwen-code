@@ -324,27 +324,90 @@ describe('ContextUsageMessage', () => {
     expect(container.textContent?.match(/Built-in tools/g)).toHaveLength(1);
   });
 
-  it('sorts estimates without normalizing them or counting cached tokens twice', () => {
-    const status = makeStatus(95, false);
-    status.usage.breakdown.cachedTokens = 70;
-    status.usage.breakdown.messages = 100;
+  it.each([95, 180])(
+    'separates estimated shares from %i reported tokens',
+    (total) => {
+      const status = makeStatus(total, false);
+      status.usage.breakdown.cachedTokens = 70;
+      status.usage.breakdown.messages = 100;
+      const panel = render(status, true);
+      expect(panel.textContent).toContain('Until auto-compression 0');
+      expect(panel.textContent).toContain('Cached prefix 70');
+      expect(panel.textContent).toContain(`${total} / 100 tokens`);
+      expect(panel.textContent).toContain('Largest category: Messages');
+      expect(panel.querySelector('details summary')?.textContent).toContain(
+        '% of estimates',
+      );
+      expect(panel.querySelector('details [class*="row"]')?.textContent).toBe(
+        'Messages 100 (71.4%)',
+      );
+      const bars = panel.querySelectorAll<HTMLElement>('[class*="bar"]');
+      expect(parseFloat(bars[0].style.width)).toBeCloseTo((100 / 140) * 100);
+      expect(parseFloat(bars[1].style.width)).toBeCloseTo((20 / 140) * 100);
+      expect(
+        panel.querySelector<HTMLElement>('[class*="threshold"]')?.style
+          .insetInlineEnd,
+      ).toBe('10%');
+    },
+  );
+
+  it('uses the parent category as the denominator for sorted items', () => {
+    const status = makeStatus(80, false);
+    status.usage.showDetails = true;
+    status.usage.builtinTools = [
+      { name: 'small', tokens: 2 },
+      { name: 'large', tokens: 8 },
+    ];
+    status.usage.skills = [
+      { name: 'demo', tokens: 1, loaded: true, bodyTokens: 4 },
+    ];
+    const panel = render(status, true, undefined, 'zh-CN');
+    expect(panel.textContent).toContain('占用最多: 消息');
+    expect(panel.textContent).toContain('占估算总量');
+    expect(panel.textContent).toContain('占所属分类');
+    const rows = Array.from(
+      panel.querySelectorAll('[class*="detailRow"]'),
+      (row) => row.textContent,
+    );
+    expect(rows[0]).toContain('large8 tokens (80.0%)');
+    expect(rows[1]).toContain('small2 tokens (20.0%)');
+    expect(rows[2]).toContain('demo1 tokens (20.0%)');
+    expect(panel.textContent).toContain('+4 tokens (80.0%)');
+    expect(render(status).textContent).not.toContain('Largest category');
+  });
+
+  it('shows estimated composition without a provider total, but omits capacity shares', () => {
+    const status = makeStatus(0, true);
     const panel = render(status, true);
-    expect(panel.textContent).toContain('Until auto-compression 0');
-    expect(panel.textContent).toContain('Cached prefix 70');
-    expect(
-      panel.querySelector('details [class*="row"]')?.textContent?.trim(),
-    ).toBe('Messages 100');
-    expect(panel.querySelector('details')?.textContent).not.toContain('%');
-    expect(
-      panel.querySelectorAll<HTMLElement>('[class*="bar"]')[1].style.width,
-    ).toBe('20%');
-    expect(
-      panel.querySelector<HTMLElement>('[class*="bar"]')?.style.width,
-    ).toBe('100%');
-    expect(
-      panel.querySelector<HTMLElement>('[class*="threshold"]')?.style
-        .insetInlineEnd,
-    ).toBe('10%');
+    expect(panel.textContent).toContain('Estimated composition');
+    expect(panel.textContent).toContain('Largest category');
+    expect(panel.textContent).toContain('% of estimates');
+    expect(panel.textContent).not.toContain('Remaining');
+    expect(panel.querySelector('[data-web-shell-context-meter]')).toBeNull();
+  });
+
+  it('omits unsupported shares and does not name a largest category for empty estimates', () => {
+    const status = makeStatus(60, false);
+    status.usage.contextWindowSize = 0;
+    status.usage.showDetails = true;
+    status.usage.builtinTools = [{ name: 'read_file', tokens: 10 }];
+    const panel = render(status, true);
+    expect(panel.textContent).toContain('Largest category: System prompt');
+    expect(panel.textContent).toContain('read_file10 tokens');
+    expect(panel.textContent).not.toContain('%');
+    expect(panel.textContent).not.toContain('/ 0 tokens');
+    expect(panel.textContent).not.toContain('Remaining');
+    expect(panel.querySelector('[data-web-shell-context-meter]')).toBeNull();
+    const empty = makeStatus(40, false);
+    Object.assign(empty.usage.breakdown, {
+      systemPrompt: 0,
+      builtinTools: 0,
+      memoryFiles: 0,
+      skills: 0,
+    });
+    const emptyPanel = render(empty, true);
+    expect(emptyPanel.textContent).not.toContain('Largest category');
+    expect(emptyPanel.querySelector('details')?.textContent).not.toContain('%');
   });
 
   it('only groups unambiguous server__name MCP names in the panel', () => {

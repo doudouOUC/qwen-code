@@ -9,6 +9,7 @@ import type { Content } from '@google/genai';
 import { describe, expect, it } from 'vitest';
 import type { Config } from '@qwen-code/qwen-code-core';
 import { estimateContextTextTokens } from '@qwen-code/qwen-code-core/services/tokenEstimation.js';
+import { readContextUsageItem } from './context-inspector.js';
 import { collectContextData } from './contextCommand.js';
 import { contextTokenCounter } from './context-token-counter.js';
 
@@ -132,6 +133,45 @@ describe('request-scoped context breakdown', () => {
     expect(data.skills).toMatchObject([{ name: 'old-skill', loaded: true }]);
     expect(data.breakdown.messages).toBe(7);
   });
+
+  it.each(['raw', 'json'])(
+    'retains a complete %s skill body in Code Mode, not the surrounding output',
+    async (format) => {
+      const body = 'Skill instructions\n"exact"';
+      const output = format === 'raw' ? body : JSON.stringify({ output: body });
+      const response = { output: `before ${output} after` };
+      const { config, snapshot } = fixture({
+        role: 'user',
+        parts: [{ functionResponse: { name: 'exec', response } }],
+      });
+      snapshot.loadedSkills = new Map([[body, 'nested']]);
+      const request = {
+        category: 'skills',
+        itemKey: 'nested',
+        part: 'body',
+      } as const;
+      expect((await readContextUsageItem(config, request))?.content).toBe(body);
+      const { breakdown } = await collectContextData(config, true);
+      const count = await contextTokenCounter(snapshot.model);
+      expect(breakdown.skills).toBe(count(body));
+      expect(breakdown.messages).toBe(
+        7 +
+          count(
+            JSON.stringify({
+              name: 'exec',
+              response: {
+                output:
+                  format === 'raw'
+                    ? 'before  after'
+                    : 'before {"output":""} after',
+              },
+            }),
+          ),
+      );
+      response.output = 'Skill instructions';
+      expect(await readContextUsageItem(config, request)).toBeUndefined();
+    },
+  );
 
   it('counts only complete sent files if discovery changed before dispatch', async () => {
     const { config, snapshot } = fixture();

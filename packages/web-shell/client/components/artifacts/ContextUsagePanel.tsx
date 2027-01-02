@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { LoaderCircleIcon, RefreshCwIcon } from 'lucide-react';
 import type {
   DaemonContextMemoryDetail,
@@ -16,6 +23,7 @@ import type {
   ContextUsageControls,
 } from '../../hooks/useContextUsageControls';
 import type {
+  InspectContextItem,
   ContextUsageReading,
   ContextUsageSource,
 } from './contextUsageView';
@@ -83,13 +91,17 @@ export function ContextUsagePanel({
   sessionId,
   controls,
   onOpenMemoryFile,
+  onInspectContextItem,
+  showCompositionDetails = true,
   source,
   notices,
 }: {
   sessionActions?: DaemonSessionActions;
   sessionId: string;
+  showCompositionDetails?: boolean;
   controls?: ContextCompressionControls &
     Partial<Pick<ContextUsageControls, 'sessionId' | 'getContextUsage'>>;
+  onInspectContextItem?: InspectContextItem;
   onOpenMemoryFile?: (
     file: DaemonContextMemoryDetail,
     workspaceCwd: string,
@@ -100,6 +112,16 @@ export function ContextUsagePanel({
   notices?: ReactNode;
 }) {
   const { t, language } = useI18n();
+  const panel = useRef<HTMLDivElement>(null);
+  const inspectTrigger = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!showCompositionDetails) {
+      panel.current?.scrollIntoView?.({ block: 'start' });
+    } else if (inspectTrigger.current) {
+      inspectTrigger.current.focus();
+      inspectTrigger.current = null;
+    }
+  }, [showCompositionDetails]);
   const id = useId();
   const feedbackId = `${id}-compression-feedback`;
   const disabledReasonId = `${id}-compression-disabled-reason`;
@@ -298,7 +320,7 @@ export function ContextUsagePanel({
   };
 
   return (
-    <div className={styles.panel} aria-busy={loading}>
+    <div ref={panel} className={styles.panel} aria-busy={loading}>
       <div className={styles.toolbar}>
         <span>{t('contextUsage.title')}</span>
         <div className={styles.actions}>
@@ -443,6 +465,20 @@ export function ContextUsagePanel({
         <ContextUsageMessage
           status={status}
           compact
+          showCompositionDetails={showCompositionDetails}
+          onInspectContextItem={
+            status.sessionId === sessionId && !source && onInspectContextItem
+              ? (request) => {
+                  const trigger = panel.current?.ownerDocument.activeElement;
+                  inspectTrigger.current =
+                    trigger instanceof HTMLElement &&
+                    panel.current?.contains(trigger)
+                      ? trigger
+                      : null;
+                  onInspectContextItem(request);
+                }
+              : undefined
+          }
           onOpenMemoryFile={
             onOpenMemoryFile
               ? (file) => {

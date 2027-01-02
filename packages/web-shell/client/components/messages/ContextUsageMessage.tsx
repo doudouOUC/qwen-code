@@ -2,12 +2,15 @@ import { useState, type ReactNode } from 'react';
 import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import type { DaemonSessionContextUsageStatus } from '@qwen-code/web-shell/daemon-react-sdk';
 import type {
+  ContextInspectRequest,
+  InspectContextItem,
   ContextUsageMemoryDetail,
   ContextUsageReading,
   ContextUsageSkillDetail,
   ContextUsageToolDetail,
 } from '../artifacts/contextUsageView';
 import { useI18n } from '../../i18n';
+import { inspectorMessages } from '../artifacts/context-inspector-messages';
 import { Button } from '../ui/button';
 import { getContextUsageLevel } from '../../utils/contextUsage';
 import { formatContextTokens as formatTokens } from '../../utils/formatTokenCount';
@@ -52,9 +55,9 @@ export function parseContextUsageMessage(
   }
 }
 
-function formatPercentage(tokens: number, contextWindowSize: number): string {
-  if (contextWindowSize <= 0) return '0.0';
-  const percentage = (tokens / contextWindowSize) * 100;
+function formatPercentage(tokens: number, denominator: number): string {
+  if (denominator <= 0) return '0.0';
+  const percentage = (tokens / denominator) * 100;
   if (percentage > 100) return '>100';
   return percentage.toFixed(1);
 }
@@ -126,7 +129,9 @@ function CategoryRow({
   children,
   compact = false,
   hideRatio = false,
+  action,
 }: {
+  action?: ReactNode;
   label: string;
   tokens: number;
   contextWindowSize: number;
@@ -136,22 +141,28 @@ function CategoryRow({
   compact?: boolean;
   hideRatio?: boolean;
 }) {
+  const { language } = useI18n();
   const row = (
     <span className={styles.row}>
-      {compact && contextWindowSize > 0 && (
-        <span
-          aria-hidden="true"
-          className={styles.bar}
-          style={{
-            width: `${Math.min(100, (tokens / contextWindowSize) * 100)}%`,
-          }}
-        />
-      )}
+      {typeof __QWEN_HTML_EXPORT__ === 'undefined' &&
+        compact &&
+        contextWindowSize > 0 && (
+          <span
+            aria-hidden="true"
+            className={styles.bar}
+            style={{
+              width: `${Math.min(100, (tokens / contextWindowSize) * 100)}%`,
+            }}
+          />
+        )}
       <span
         className={`${styles.symbol} ${symbolClassName}`}
         aria-hidden="true"
       />
-      <span className={styles.label}>{label}</span>{' '}
+      <span className={styles.label}>
+        {label}
+        {action && <> {action}</>}
+      </span>{' '}
       <span
         className={`${styles.value}${isOverLimit ? ` ${styles.error}` : ''}`}
       >
@@ -167,7 +178,17 @@ function CategoryRow({
   return children ? (
     <details className={styles.disclosure} open={!compact}>
       <summary className={styles.detailSummary}>{row}</summary>
-      <div className={styles.detailSection}>{children}</div>
+      <div className={styles.detailSection}>
+        {typeof __QWEN_HTML_EXPORT__ === 'undefined' &&
+          compact &&
+          !hideRatio &&
+          tokens > 0 && (
+            <span className={styles.basis}>
+              {inspectorMessages[language].ofCategory}
+            </span>
+          )}
+        {children}
+      </div>
     </details>
   ) : (
     row
@@ -197,22 +218,26 @@ function DetailHint({
   );
 }
 
+declare const __QWEN_HTML_EXPORT__: true | undefined;
+
 function DetailRow({
   name,
   tokens,
   tokenLabel,
+  categoryTokens,
   onOpen,
 }: {
   name: string;
   tokens: number;
   tokenLabel: string;
+  categoryTokens: number;
   onOpen?: () => void;
 }) {
   const fileStart = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1;
   return (
     <div className={styles.detailRow}>
       <span className={styles.secondary}>{'\u2514'} </span>
-      {onOpen ? (
+      {typeof __QWEN_HTML_EXPORT__ === 'undefined' && onOpen ? (
         <button
           type="button"
           className={styles.detailNameButton}
@@ -232,6 +257,9 @@ function DetailRow({
       )}
       <span className={styles.value}>
         {formatTokens(tokens)} {tokenLabel}
+        {typeof __QWEN_HTML_EXPORT__ === 'undefined' &&
+          categoryTokens > 0 &&
+          ` (${formatPercentage(tokens, categoryTokens)}%)`}
       </span>
     </div>
   );
@@ -240,9 +268,13 @@ function DetailRow({
 function McpDetails({
   tools,
   tokenLabel,
+  inspect,
+  categoryTokens,
 }: {
+  inspect?: InspectContextItem;
   tools: ContextUsageToolDetail[];
   tokenLabel: string;
+  categoryTokens: number;
 }) {
   const groups = new Map<string, ContextUsageToolDetail[]>();
   const other: ContextUsageToolDetail[] = [];
@@ -260,22 +292,40 @@ function McpDetails({
       continue;
     }
     const items = groups.get(server) ?? [];
-    items.push({ ...tool, name });
+    items.push(tool);
     groups.set(server, items);
   }
+  const servers = Array.from(groups, ([server, items]) => ({
+    server,
+    items,
+    tokens: items.reduce((sum, item) => sum + item.tokens, 0),
+  }));
   return (
     <>
-      {Array.from(groups, ([server, items]) => (
+      {sortByTokens(servers).map(({ server, items, tokens }) => (
         <details key={server}>
           <summary className={styles.server}>
-            {server} ·{' '}
-            {formatTokens(items.reduce((sum, item) => sum + item.tokens, 0))}{' '}
-            {tokenLabel}
+            {server} · {formatTokens(tokens)} {tokenLabel}
+            {categoryTokens > 0 &&
+              ` (${formatPercentage(tokens, categoryTokens)}%)`}
           </summary>
-          <DetailSection items={items} tokenLabel={tokenLabel} />
+          <DetailSection
+            items={items}
+            tokenLabel={tokenLabel}
+            categoryTokens={categoryTokens}
+            category="mcpTools"
+            inspect={inspect}
+            prefix={`${server}__`}
+          />
         </details>
       ))}
-      <DetailSection items={other} tokenLabel={tokenLabel} />
+      <DetailSection
+        items={other}
+        tokenLabel={tokenLabel}
+        categoryTokens={categoryTokens}
+        category="mcpTools"
+        inspect={inspect}
+      />
     </>
   );
 }
@@ -284,9 +334,17 @@ function DetailSection({
   items,
   tokenLabel,
   onOpen,
+  inspect,
+  categoryTokens,
+  category,
+  prefix = '',
 }: {
+  inspect?: InspectContextItem;
+  category: ContextInspectRequest['category'];
+  prefix?: string;
   items: readonly (ContextUsageToolDetail | ContextUsageMemoryDetail)[];
   tokenLabel: string;
+  categoryTokens: number;
   onOpen?: (item: ContextUsageMemoryDetail) => void;
 }) {
   const sorted = sortByTokens(items);
@@ -294,19 +352,23 @@ function DetailSection({
   return (
     <>
       {sorted.map((item) => {
-        // Only real files (those carrying an absolute path) are openable;
-        // synthetic aggregates such as the auto-memory prompt are not.
+        const itemKey = 'path' in item ? item.key : item.name;
+        const label = 'path' in item ? item.path : item.name;
         const handleOpen =
-          onOpen && 'absolutePath' in item && item.absolutePath
-            ? () => onOpen(item)
-            : undefined;
-        const name = 'path' in item ? item.path : item.name;
+          typeof __QWEN_HTML_EXPORT__ !== 'undefined'
+            ? undefined
+            : inspect && itemKey
+              ? () => inspect({ category, itemKey, label })
+              : onOpen && 'absolutePath' in item && item.absolutePath
+                ? () => onOpen(item)
+                : undefined;
         return (
           <DetailRow
-            key={name}
-            name={name}
+            key={itemKey ?? label}
+            name={label.slice(prefix.length)}
             tokens={item.tokens}
             tokenLabel={tokenLabel}
+            categoryTokens={categoryTokens}
             onOpen={handleOpen}
           />
         );
@@ -318,7 +380,13 @@ function DetailSection({
 function SkillsSection({
   skills,
   labels,
+  inspect,
+  categoryTokens,
+  toolTokens,
 }: {
+  inspect?: InspectContextItem;
+  categoryTokens: number;
+  toolTokens?: number;
   skills: readonly ContextUsageSkillDetail[];
   labels: {
     bodyLoaded: string;
@@ -329,27 +397,80 @@ function SkillsSection({
     if (!a.loaded !== !b.loaded) return a.loaded ? -1 : 1;
     return b.tokens + (b.bodyTokens ?? 0) - (a.tokens + (a.bodyTokens ?? 0));
   });
-  if (sorted.length === 0) return null;
-
+  const { language } = useI18n();
+  const toolLabel =
+    typeof __QWEN_HTML_EXPORT__ === 'undefined'
+      ? inspectorMessages[language].skillTool
+      : '';
   return (
     <>
+      {typeof __QWEN_HTML_EXPORT__ === 'undefined' &&
+        toolTokens !== undefined &&
+        toolTokens > 0 && (
+          <DetailRow
+            name={toolLabel}
+            tokens={toolTokens}
+            tokenLabel={labels.tokens}
+            categoryTokens={categoryTokens}
+            onOpen={
+              inspect
+                ? () =>
+                    inspect({
+                      category: 'skills',
+                      itemKey: '@skill-tool',
+                      label: toolLabel,
+                    })
+                : undefined
+            }
+          />
+        )}
       {sorted.map((skill) => (
         <div key={skill.name} className={styles.skillBlock}>
-          <div className={styles.detailRow}>
-            <span className={styles.secondary}>{'\u2514'} </span>
-            <span className={styles.detailName} title={skill.name}>
-              {skill.name}
-            </span>
-            <span className={styles.value}>
-              {formatTokens(skill.tokens)} {labels.tokens}
-            </span>
-          </div>
+          <DetailRow
+            name={skill.name}
+            tokens={skill.tokens}
+            tokenLabel={labels.tokens}
+            categoryTokens={categoryTokens}
+            onOpen={
+              typeof __QWEN_HTML_EXPORT__ === 'undefined' &&
+              inspect &&
+              (skill.tokens > 0 || (skill.bodyTokens ?? 0) > 0)
+                ? () =>
+                    inspect({
+                      category: 'skills',
+                      itemKey: skill.name,
+                      part: 'all',
+                      label: skill.name,
+                    })
+                : undefined
+            }
+          />
           {skill.loaded && skill.bodyTokens != null && skill.bodyTokens > 0 && (
             <div className={styles.subDetailRow}>
               <span className={styles.secondary}>{'  \u2514'} </span>
-              <span className={styles.bodyLoaded}>{labels.bodyLoaded}</span>
+              {typeof __QWEN_HTML_EXPORT__ === 'undefined' && inspect ? (
+                <button
+                  type="button"
+                  className={styles.detailNameButton}
+                  onClick={() =>
+                    inspect({
+                      category: 'skills',
+                      itemKey: skill.name,
+                      part: 'body',
+                      label: `${skill.name} · ${labels.bodyLoaded}`,
+                    })
+                  }
+                >
+                  {labels.bodyLoaded}
+                </button>
+              ) : (
+                <span className={styles.bodyLoaded}>{labels.bodyLoaded}</span>
+              )}
               <span className={styles.success}>
                 +{formatTokens(skill.bodyTokens)} {labels.tokens}
+                {typeof __QWEN_HTML_EXPORT__ === 'undefined' &&
+                  categoryTokens > 0 &&
+                  ` (${formatPercentage(skill.bodyTokens, categoryTokens)}%)`}
               </span>
             </div>
           )}
@@ -363,16 +484,20 @@ export function ContextUsageMessage({
   status,
   onShowDetail,
   compact = false,
+  showCompositionDetails = true,
   onOpenMemoryFile,
+  onInspectContextItem: inspect,
 }: {
+  onInspectContextItem?: InspectContextItem;
   status: ContextUsageReading;
   /** Run /context detail, exactly like typing it. */
   onShowDetail?: () => void;
   compact?: boolean;
+  showCompositionDetails?: boolean;
   /** Open a memory file row in a read-only preview. */
   onOpenMemoryFile?: (file: ContextUsageMemoryDetail) => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [collapsed, setCollapsed] = useState(false);
   if (status.unavailable) {
     return (
@@ -393,7 +518,8 @@ export function ContextUsageMessage({
   const { usage } = status;
   const { breakdown, contextWindowSize } = usage;
   const hasTokenCount = usage.totalTokens > 0;
-  const windowUnknown = usage.contextWindowKnown === false;
+  const windowUnknown =
+    usage.contextWindowKnown === false || contextWindowSize <= 0;
   const percentage =
     contextWindowSize > 0 ? (usage.totalTokens / contextWindowSize) * 100 : 0;
   const isOverLimit = percentage > 100;
@@ -416,10 +542,15 @@ export function ContextUsageMessage({
     tokens?: number;
     items?: readonly (ContextUsageToolDetail | ContextUsageMemoryDetail)[];
     skills?: readonly ContextUsageSkillDetail[];
-    kind?: 'mcp';
+    kind?: ContextInspectRequest['category'];
   }[] = [
-    { label: t('contextUsage.systemPrompt'), tokens: breakdown.systemPrompt },
     {
+      kind: 'systemPrompt',
+      label: t('contextUsage.systemPrompt'),
+      tokens: breakdown.systemPrompt,
+    },
+    {
+      kind: 'builtinTools',
       label: t('contextUsage.builtinTools'),
       tokens: breakdown.builtinTools,
       items: usage.builtinTools,
@@ -428,14 +559,16 @@ export function ContextUsageMessage({
       label: t('contextUsage.mcpTools'),
       tokens: breakdown.mcpTools || undefined,
       items: usage.mcpTools,
-      kind: 'mcp',
+      kind: 'mcpTools',
     },
     {
+      kind: 'instructionFiles',
       label: t('contextUsage.instructionFiles'),
       tokens: breakdown.instructionFiles,
       items: usage.instructionFiles,
     },
     {
+      kind: 'memoryFiles',
       label: t(
         breakdown.instructionFiles === undefined
           ? 'contextUsage.memoryFiles'
@@ -450,8 +583,17 @@ export function ContextUsageMessage({
       skills: usage.skills,
     },
     {
+      kind: 'startupContext',
       label: t('contextUsage.startupContext'),
       tokens: breakdown.startupContext || undefined,
+      items:
+        typeof __QWEN_HTML_EXPORT__ === 'undefined'
+          ? usage.startupContextItems?.map(({ key, label, tokens }) => ({
+              key,
+              path: label,
+              tokens,
+            }))
+          : undefined,
     },
     {
       label: t('contextUsage.messages'),
@@ -462,12 +604,14 @@ export function ContextUsageMessage({
     },
   ];
   if (compact) categories.sort((a, b) => (b.tokens ?? 0) - (a.tokens ?? 0));
-  const estimatesFit =
-    hasTokenCount &&
-    !windowUnknown &&
-    categories.reduce((sum, row) => sum + (row.tokens ?? 0), 0) <=
-      usage.totalTokens;
-  const scale = estimatesFit ? usage.totalTokens : (categories[0].tokens ?? 0);
+  const overview =
+    typeof __QWEN_HTML_EXPORT__ === 'undefined' && compact
+      ? inspectorMessages[language]
+      : undefined;
+  const estimatedTotal = overview
+    ? categories.reduce((sum, row) => sum + (row.tokens ?? 0), 0)
+    : 0;
+  const showShares = estimatedTotal > 0 && !windowUnknown;
 
   return (
     <section
@@ -622,13 +766,24 @@ export function ContextUsageMessage({
           )}
         </>
       )}
-      <details className={styles.advanced} open>
+      <details
+        className={styles.advanced}
+        open
+        hidden={!showCompositionDetails}
+      >
         <summary className={styles.advancedSummary}>
-          {compact ? t('contextUsage.composition') : t('contextUsage.advanced')}
-          {compact && estimatesFit && (
-            <span className={styles.basis}>{t('contextUsage.ofUsed')}</span>
+          {overview?.composition ?? t('contextUsage.advanced')}
+          {overview && showShares && (
+            <span className={styles.basis}>{overview.ofEstimates}</span>
           )}
         </summary>
+        {overview && estimatedTotal > 0 && (
+          <div className={styles.largest}>
+            <strong>
+              {overview.largest}: {categories[0].label}
+            </strong>
+          </div>
+        )}
         <div className={styles.categories}>
           {categories.map(
             ({ label, tokens, items, skills, kind }) =>
@@ -638,25 +793,57 @@ export function ContextUsageMessage({
                   {...categoryProps}
                   label={label}
                   tokens={tokens}
-                  contextWindowSize={compact ? scale : contextWindowSize}
-                  hideRatio={compact ? !estimatesFit : windowUnknown}
+                  contextWindowSize={
+                    overview ? estimatedTotal : contextWindowSize
+                  }
+                  hideRatio={overview ? !showShares : windowUnknown}
+                  action={
+                    typeof __QWEN_HTML_EXPORT__ === 'undefined' &&
+                    inspect &&
+                    kind === 'systemPrompt' && (
+                      <button
+                        type="button"
+                        className={styles.detailNameButton}
+                        onClick={() =>
+                          inspect({ category: kind, itemKey: 'base', label })
+                        }
+                      >
+                        {inspectorMessages[language].inspect}
+                      </button>
+                    )
+                  }
                 >
-                  {hasDetails && items?.length ? (
-                    compact && kind === 'mcp' ? (
+                  {hasDetails && kind && items?.length ? (
+                    // Only the live side panel groups MCP tools; transcripts show full names.
+                    typeof __QWEN_HTML_EXPORT__ === 'undefined' &&
+                    compact &&
+                    kind === 'mcpTools' ? (
                       <McpDetails
+                        inspect={inspect}
                         tools={usage.mcpTools}
                         tokenLabel={t('contextUsage.tokens')}
+                        categoryTokens={showShares ? tokens : 0}
                       />
                     ) : (
                       <DetailSection
+                        category={kind}
+                        inspect={inspect}
                         items={items}
                         tokenLabel={t('contextUsage.tokens')}
+                        categoryTokens={showShares ? tokens : 0}
                         onOpen={onOpenMemoryFile}
                       />
                     )
-                  ) : hasDetails && skills?.length ? (
+                  ) : hasDetails &&
+                    skills &&
+                    (skills.length ||
+                      (typeof __QWEN_HTML_EXPORT__ === 'undefined' &&
+                        (usage.skillToolDefinitionTokens ?? 0) > 0)) ? (
                     <SkillsSection
+                      inspect={inspect}
+                      toolTokens={usage.skillToolDefinitionTokens}
                       skills={skills}
+                      categoryTokens={showShares ? tokens : 0}
                       labels={{
                         bodyLoaded: t('contextUsage.bodyLoaded'),
                         tokens: t('contextUsage.tokens'),
@@ -668,7 +855,7 @@ export function ContextUsageMessage({
           )}
         </div>
       </details>
-      {!hasDetails ? (
+      {!showCompositionDetails ? null : !hasDetails ? (
         <DetailHint
           hint={t('contextUsage.detailHint')}
           onShowDetail={onShowDetail}

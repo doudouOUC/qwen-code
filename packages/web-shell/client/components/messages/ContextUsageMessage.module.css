@@ -292,6 +292,15 @@
   float: inline-end;
 }
 
+.largest {
+  margin: 2px 0 6px;
+  color: var(--chat-editor-text-secondary);
+  font-size: var(
+    --web-shell-text-xs,
+    calc(12px * var(--web-shell-font-scale, 1))
+  );
+}
+
 .server {
   padding-block: 7px;
   cursor: pointer;

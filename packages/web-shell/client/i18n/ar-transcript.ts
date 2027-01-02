@@ -394,11 +394,13 @@ export const AR_TRANSCRIPT_MESSAGES: Record<string, ArMessageValue> = {
   'contextUsage.skills': 'المهارات',
   'contextUsage.systemPrompt': 'موجه النظام',
   'contextUsage.title': 'استخدام السياق',
-  'contextUsage.sampledAt': (v) => `وقت القراءة: ${v?.time}`,
-  'contextUsage.samples': (v) => `القراءات الأخيرة: ${v?.count}`,
+  ...(import.meta.env.MODE === 'transcript'
+    ? {}
+    : {
+        'contextUsage.sampledAt': (v) => `وقت القراءة: ${v?.time}`,
+        'contextUsage.samples': (v) => `القراءات الأخيرة: ${v?.count}`,
+      }),
   'contextUsage.beforeCompression': 'المتبقي حتى الضغط التلقائي',
-  'contextUsage.composition': 'التوزيع التقديري',
-  'contextUsage.ofUsed': '% من الرموز المستخدمة',
   'contextUsage.tokens': 'رمز',
   'contextUsage.used': 'مستخدم',
   'contextUsage.viewDetails': 'عرض التفاصيل',

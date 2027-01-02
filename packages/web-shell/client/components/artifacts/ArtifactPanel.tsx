@@ -229,6 +229,10 @@ import {
 } from './ArtifactsListPanel';
 import { UnifiedChangesPanel } from '../changes/UnifiedChangesPanel';
 import { fileChangeOwnerSessionId } from './workspace-file-changes';
+import type {
+  createContextPreview,
+  OpenContextPreview,
+} from './ContextItemPreview';
 import { SessionAnalyticsTabPanel } from './SessionAnalyticsTabPanel';
 import type { TrajectoryNavigation } from '../../trajectory/trajectory-links';
 import type { TrajectoryPageLoader } from '../../trajectory/useTrajectoryWindow';
@@ -348,6 +352,7 @@ export type ArtifactPanelTab =
       previewData?: Blob;
       previewMimeType?: string;
       previewOnly?: boolean;
+      contextPreview?: ReturnType<typeof createContextPreview>;
       sourcePreview?: boolean;
       sourceSessionId?: string;
       /**
@@ -607,6 +612,7 @@ interface ArtifactPanelProps extends SubSessionStopProps {
     workspaceId?: string,
     filesTabId?: string,
   ) => void;
+  onInspectContextItem?: OpenContextPreview;
   /** Open a context-panel memory file in a read-only preview. */
   onOpenMemoryFile?: (
     file: DaemonContextMemoryDetail,
@@ -911,6 +917,7 @@ export function ArtifactPanel({
   onCloseTab,
   onOpenFilePreview,
   onOpenMemoryFile,
+  onInspectContextItem,
   latestReviewAvailable = false,
   onOpenLatestReview,
   changeOverviewAvailable = false,
@@ -1967,6 +1974,26 @@ export function ArtifactPanel({
                 ) : null
               }
             />
+          ) : activeTab.kind === 'context_usage' ||
+            (activeTab.kind === 'file' && activeTab.contextPreview) ||
+            activeTab.kind === 'token_usage' ||
+            activeTab.kind === 'trajectory' ? (
+            <SessionAnalyticsTabPanel
+              tab={activeTab}
+              tabs={tabs}
+              onSelectTab={onSelectTab}
+              controls={contextUsageControls}
+              onOpenMemoryFile={onOpenMemoryFile}
+              onInspectContextItem={onInspectContextItem}
+              navigation={trajectoryNavigation}
+              currentModel={
+                activeTab.kind === 'token_usage' &&
+                activeTab.sessionId &&
+                activeTab.sessionId === currentSessionId
+                  ? currentModel
+                  : undefined
+              }
+            />
           ) : activeTab.kind === 'file' ? (
             activeTab.attachmentId &&
             !activeTab.previewData &&
@@ -2136,24 +2163,6 @@ export function ArtifactPanel({
                 {activeTab.loadError ?? t('common.loading')}
               </div>
             )
-          ) : activeTab.kind === 'context_usage' ||
-            activeTab.kind === 'token_usage' ||
-            activeTab.kind === 'trajectory' ? (
-            <SessionAnalyticsTabPanel
-              tab={activeTab}
-              controls={
-                activeTab.kind === 'context_usage'
-                  ? contextUsageControls?.[activeTab.sessionId]
-                  : undefined
-              }
-              onOpenMemoryFile={onOpenMemoryFile}
-              navigation={trajectoryNavigation}
-              currentModel={
-                activeTab.sessionId && activeTab.sessionId === currentSessionId
-                  ? currentModel
-                  : undefined
-              }
-            />
           ) : activeTab.kind === 'artifacts' ? (
             <ArtifactsListPanel
               key={artifactsTabScopeKey}
