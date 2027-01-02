@@ -1,16 +1,28 @@
 package com.alibaba.qwen.code.managedagent.session;
 
+import com.alibaba.qwen.code.managedagent.contracts.harness.HarnessClaimWait;
 import com.alibaba.qwen.code.managedagent.contracts.harness.HarnessConnector;
 import com.alibaba.qwen.code.managedagent.contracts.persistence.ManagedExtensionRecords;
+import com.alibaba.qwen.code.managedagent.contracts.session.HarnessConflictCodes;
 import com.alibaba.qwen.code.managedagent.contracts.telemetry.ManagedMetrics;
 import com.alibaba.qwen.code.managedagent.contracts.telemetry.ManagedTracer;
 import com.alibaba.qwen.code.managedagent.contracts.telemetry.TraceContext;
+import com.alibaba.qwen.code.managedagent.exception.ManagedAgentException;
+import com.alibaba.qwen.code.managedagent.harness.contracts.HarnessCapacityFailure;
+import com.alibaba.qwen.code.managedagent.harness.contracts.HarnessGenerationFailure;
+import com.alibaba.qwen.code.managedagent.harness.contracts.HarnessHttpFailure;
+import com.alibaba.qwen.code.managedagent.harness.contracts.HarnessMutationUnknownFailure;
+import com.alibaba.qwen.code.managedagent.harness.contracts.HarnessProtocolFailure;
+import com.alibaba.qwen.code.managedagent.harness.contracts.HarnessSessionRefusedFailure;
+import com.alibaba.qwen.code.managedagent.harness.contracts.HarnessTransportFailure;
 import com.alibaba.qwen.code.managedagent.repository.ChildResultRelayStore;
 import com.alibaba.qwen.code.managedagent.repository.WakeRecoveryStore;
 import com.alibaba.qwen.code.managedagent.repository.WakeRecoveryStore.Candidate;
 import com.alibaba.qwen.code.managedagent.repository.WakeRecoveryStore.PendingPage;
 import com.alibaba.qwen.code.managedagent.repository.WakeRecoveryStore.WakeCursor;
 import com.alibaba.qwen.code.managedagent.settings.ManagedAgentSettings;
+import com.alibaba.qwen.code.runtimebroker.RuntimeBrokerException;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +33,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 
+import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -28,12 +41,19 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 @Service
 @ConditionalOnProperty(prefix = "qwen.managed-agent.session-store", name = "enabled", havingValue = "true")
 public class WakeRecovery {
     private static final Logger LOG = LoggerFactory.getLogger(WakeRecovery.class);
+    private static final long MAX_CAPACITY_BACKOFF_MS = 5_000L;
+    private static final int MAX_CAUSE_DEPTH = 16;
+    private static final String OPEN_FAILURE_CODE = "managed_session_open_failed";
+    private static final String TENANT_GUARD_CONTENDED_REASON = "tenant_guard_contended";
     private final WakeRecoveryStore store;
     private final HarnessConnector harness;
     private final ChildResultRelayStore records;
@@ -41,9 +61,11 @@ public class WakeRecovery {
     private final String defaultWorkspace;
     private final Executor executor;
     private final int spreadSeed;
+    private final LongSupplier elapsedNanos;
     private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, Integer> inFlightByTenant = new ConcurrentHashMap<>();
     private final AtomicInteger reserved = new AtomicInteger();
+    private final AtomicLong capacityBackoffUntilNanos = new AtomicLong();
     private volatile ManagedTracer tracer = ManagedTracer.NOOP;
     private volatile ManagedMetrics metrics = ManagedMetrics.NOOP;
 
@@ -73,6 +95,12 @@ public class WakeRecovery {
     WakeRecovery(WakeRecoveryStore store, HarnessConnector harness,
             ChildResultRelayStore records, ManagedAgentSettings properties,
             Executor executor, int spreadSeed) {
+        this(store, harness, records, properties, executor, spreadSeed, System::nanoTime);
+    }
+
+    WakeRecovery(WakeRecoveryStore store, HarnessConnector harness,
+            ChildResultRelayStore records, ManagedAgentSettings properties,
+            Executor executor, int spreadSeed, LongSupplier nanoClock) {
         this.store = store;
         this.harness = harness;
         this.records = records;
@@ -81,6 +109,9 @@ public class WakeRecovery {
                 properties.getRuntimeBroker().getWorkspaceId());
         this.executor = executor;
         this.spreadSeed = spreadSeed;
+        // Keep zero available for an inactive deadline even when nanoTime starts negative.
+        long origin = nanoClock.getAsLong();
+        this.elapsedNanos = () -> nanoClock.getAsLong() - origin;
     }
 
     @Scheduled(scheduler = "wakeRecoveryScheduler", fixedDelayString = "${qwen.managed-agent.wake-recovery.scan-delay:2s}")
@@ -88,12 +119,20 @@ public class WakeRecovery {
         if (!harness.isAvailable()) {
             return;
         }
-        var suspectBoots = store.suspectBoots();
         int threads = Math.max(1, settings.getThreads());
         int maxInFlight = threads + Math.max(1, settings.getQueueCapacity());
         int pageSize = Math.max(1, settings.getPageSize());
         int pagesPerScan = Math.max(1, settings.getPagesPerScan());
         long claimRetryMs = Math.max(1L, settings.getClaimRetryDelay().toMillis());
+        if (isCapacityBackedOff()) {
+            recordRecovery("capacity_backoff");
+            return;
+        }
+        if (reserved.get() >= maxInFlight) {
+            recordRecovery("backpressure");
+            return;
+        }
+        var suspectBoots = store.suspectBoots();
         Set<String> saturatedTenants = saturatedTenants(threads);
         boolean unrestricted = false;
         WakeCursor cursor = null;
@@ -101,12 +140,25 @@ public class WakeRecovery {
         int maxFetches = pagesPerScan + 2;
         int fetches = 0;
         boolean allowExtraFetch = false;
+        boolean backpressureHit = false;
+        boolean capacityBackoffHit = false;
         while ((pagesProcessed < pagesPerScan || allowExtraFetch) && fetches < maxFetches
-                && harness.isAvailable() && reserved.get() < maxInFlight) {
-            allowExtraFetch = false;
+                && harness.isAvailable()) {
+            if (isCapacityBackedOff()) {
+                capacityBackoffHit = true;
+                break;
+            }
+            if (reserved.get() >= maxInFlight) {
+                backpressureHit = true;
+                break;
+            }
             Set<String> excludedTenants = unrestricted ? Set.of() : Set.copyOf(saturatedTenants);
             PendingPage page = store.findPendingPage(
                     defaultWorkspace, pageSize, Set.copyOf(inFlight), excludedTenants, cursor, suspectBoots);
+            if (allowExtraFetch && !unrestricted) {
+                recordRecovery("fair_yield");
+            }
+            allowExtraFetch = false;
             fetches++;
             List<Candidate> candidates = page == null || page.candidates() == null
                     ? List.of() : page.candidates();
@@ -124,9 +176,16 @@ public class WakeRecovery {
                     ? 0 : Math.floorMod(spreadSeed + fetches, candidates.size());
             boolean enforceFairSlice = !unrestricted;
             boolean tenantHitFairCap = false;
-            boolean rejected = false;
             for (int offset = 0; offset < candidates.size(); offset++) {
-                if (!harness.isAvailable() || reserved.get() >= maxInFlight) {
+                if (!harness.isAvailable()) {
+                    break;
+                }
+                if (isCapacityBackedOff()) {
+                    capacityBackoffHit = true;
+                    break;
+                }
+                if (reserved.get() >= maxInFlight) {
+                    backpressureHit = true;
                     break;
                 }
                 Candidate candidate = candidates.get((start + offset) % candidates.size());
@@ -137,6 +196,10 @@ public class WakeRecovery {
                 }
                 String key = sessionKey(candidate);
                 if (!tryReserve(key, candidate.tenantId(), maxInFlight)) {
+                    if (reserved.get() >= maxInFlight) {
+                        backpressureHit = true;
+                        break;
+                    }
                     continue;
                 }
                 boolean submitted = false;
@@ -150,7 +213,7 @@ public class WakeRecovery {
                 } catch (RejectedExecutionException queueFull) {
                     LOG.debug("wake recovery executor rejected tenant={} session={}",
                             candidate.tenantId(), candidate.sessionId());
-                    rejected = true;
+                    backpressureHit = true;
                     break;
                 } catch (RuntimeException failure) {
                     LOG.warn("wake recovery deferred tenant={} session={} failure={}", candidate.tenantId(),
@@ -161,7 +224,7 @@ public class WakeRecovery {
                     }
                 }
             }
-            if (rejected) {
+            if (capacityBackoffHit || backpressureHit) {
                 break;
             }
             if (tenantHitFairCap && !unrestricted) {
@@ -181,10 +244,18 @@ public class WakeRecovery {
             }
             cursor = page.nextCursor();
         }
+        if (capacityBackoffHit) {
+            recordRecovery("capacity_backoff");
+        } else if (backpressureHit) {
+            recordRecovery("backpressure");
+        }
     }
 
     private void recoverClaimed(String key, Candidate candidate, long claimRetryMs) {
         try {
+            if (isCapacityBackedOff()) {
+                return;
+            }
             if (!store.claim(candidate, claimRetryMs)) {
                 return;
             }
@@ -194,8 +265,8 @@ public class WakeRecovery {
                 var proof = store.hasPendingInput(candidate);
                 if (proof.isEmpty()) {
                     long deferAt = store.deferredUntil(candidate);
-                    if (deferAt > 0L) {
-                        store.deferUntil(candidate, deferAt);
+                    if (deferAt > 0L && store.deferUntil(candidate, deferAt)) {
+                        recordRecovery("deferred_loop");
                     }
                     return;
                 }
@@ -225,12 +296,20 @@ public class WakeRecovery {
                     .start()) {
                 try {
                     harness.recoverForWake(candidate.tenantId(), candidate.sessionId());
-                    metrics.recordRecovery("wake", "ok");
                 } catch (RuntimeException failure) {
-                    metrics.recordRecovery("wake", "deferred");
+                    boolean capacityRejected = isCapacityRejection(failure);
+                    if (capacityRejected) {
+                        triggerCapacityBackoff(claimRetryMs);
+                    }
+                    recordRecovery("deferred");
+                    if (capacityRejected) {
+                        recordRecovery("capacity_backoff");
+                    }
                     span.recordSafeError(failure);
                     throw failure;
                 }
+                capacityBackoffUntilNanos.set(0L);
+                recordRecovery("ok");
             }
             LOG.info("wake recovery attached tenant={} session={}", candidate.tenantId(), candidate.sessionId());
         } catch (RuntimeException failure) {
@@ -239,6 +318,87 @@ public class WakeRecovery {
         } finally {
             releaseReservation(key, candidate.tenantId());
         }
+    }
+
+    private void recordRecovery(String outcome) {
+        try {
+            metrics.recordRecovery("wake", outcome);
+        } catch (RuntimeException failure) {
+            LOG.warn("Failed to record wake recovery outcome={}", outcome, failure);
+        }
+    }
+
+    static boolean isCapacityRejection(Throwable error) {
+        int depth = 0;
+        for (Throwable current = error; current != null && depth < MAX_CAUSE_DEPTH;
+                current = current.getCause(), depth++) {
+            // HarnessClaimWait is normal pull-mode demand registration on platform threads, not pool overload.
+            if (current instanceof HarnessClaimWait) {
+                return false;
+            }
+            if (current instanceof HarnessCapacityFailure
+                    || current instanceof HarnessTransportFailure
+                    || current instanceof HarnessGenerationFailure) {
+                return true;
+            }
+            if (current instanceof ManagedAgentException managed) {
+                return isTransientCapacityStatus(managed.getStatus()) && !HarnessCoordinator.isPoolWait(managed);
+            }
+            if (current instanceof RuntimeBrokerException broker) {
+                return broker.isRetryable() && isTransientCapacityStatus(broker.getStatusCode());
+            }
+            if (current instanceof HarnessHttpFailure http) {
+                String code = http.getErrorCode() != null
+                        ? http.getErrorCode() : HarnessConflictCodes.bodyCode(http.getResponseBody());
+                if (isHarnessCapacityCode(code)) {
+                    return true;
+                }
+                if (OPEN_FAILURE_CODE.equals(code)) {
+                    return isTransientCapacityStatus(http.getStatusCode())
+                            && TENANT_GUARD_CONTENDED_REASON.equals(http.getBodyField("reason"));
+                }
+                return isTransientCapacityStatus(http.getStatusCode());
+            }
+            if (current instanceof HarnessSessionRefusedFailure refusal) {
+                if (isHarnessCapacityCode(refusal.getCode())) {
+                    return true;
+                }
+                if (OPEN_FAILURE_CODE.equals(refusal.getCode())) {
+                    return isTransientCapacityStatus(refusal.getStatusCode())
+                            && TENANT_GUARD_CONTENDED_REASON.equals(refusal.getReason());
+                }
+                return isTransientCapacityStatus(refusal.getStatusCode());
+            }
+            if (current instanceof HarnessProtocolFailure) {
+                return false;
+            }
+            if (current instanceof HarnessMutationUnknownFailure unknown
+                    && unknown.getCause() instanceof IOException io
+                    && !(io instanceof JsonProcessingException)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isTransientCapacityStatus(int status) {
+        return status == 503 || status == 429;
+    }
+
+    private static boolean isHarnessCapacityCode(String code) {
+        return "hosted_session_open_busy".equals(code)
+                || "hosted_harness_quiescing".equals(code);
+    }
+
+    private void triggerCapacityBackoff(long claimRetryMs) {
+        long backoffMs = Math.min(claimRetryMs, MAX_CAPACITY_BACKOFF_MS);
+        long until = elapsedNanos.getAsLong() + TimeUnit.MILLISECONDS.toNanos(backoffMs);
+        capacityBackoffUntilNanos.accumulateAndGet(until, Math::max);
+    }
+
+    private boolean isCapacityBackedOff() {
+        long until = capacityBackoffUntilNanos.get();
+        return until > 0L && elapsedNanos.getAsLong() < until;
     }
 
     private boolean tryReserve(String key, String tenantId, int maxInFlight) {
