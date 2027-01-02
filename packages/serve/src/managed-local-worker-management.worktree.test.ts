@@ -138,6 +138,54 @@ it('enforces auth and input validation on /worktree before touching Gateway or J
   expect(upstream).not.toHaveBeenCalled();
 });
 
+it.each([
+  { checkoutIdentity: 'v1' },
+  { expectedMarker: null },
+  { checkoutMarker: 'fixture' },
+  { scope: 'a'.repeat(64) },
+  { worktreeInspect: false },
+  { allowCheckoutReceipts: true },
+  { operationId: 'a'.repeat(32) },
+  { requestDigest: 'b'.repeat(64) },
+  { compensationId: 'fixture-receipt' },
+])('rejects reserved create fields before forwarding: %o', async (field) => {
+  for (const idempotencyKey of [undefined, 'one']) {
+    await post(`${sourcePath}/worktree`, {
+      operation: 'create',
+      branchName: 'feat/wt',
+      idempotencyKey,
+      ...field,
+    }).expect(400);
+  }
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+const internalCompFields = {
+  compensationId: 'fixture-receipt',
+  operationId: 'c'.repeat(32),
+  requestDigest: 'd'.repeat(64),
+  allowCheckoutReceipts: true,
+};
+const internalCompLeakTokens = [
+  ...Object.keys(internalCompFields),
+  internalCompFields.compensationId,
+  internalCompFields.operationId,
+  internalCompFields.requestDigest,
+];
+
+it('rejects internal compensateCreate before touching Gateway or Java', async () => {
+  await post(`${sourcePath}/worktree`, {
+    operation: 'compensateCreate',
+  }).expect(400);
+  await post(`${sourcePath}/worktree`, {
+    operation: 'compensateCreate',
+    ...internalCompFields,
+    path: worktreeWs.canonicalRoot,
+    markerId: 'fixture-marker',
+  }).expect(400);
+  expect(upstream).not.toHaveBeenCalled();
+});
+
 it('forwards optional boolean isWorktree on git status and rejects malformed non-boolean isWorktree', async () => {
   mockOwnedAndVisible(worktreeWs);
   upstream.mockResolvedValueOnce(
@@ -156,7 +204,7 @@ it('forwards optional boolean isWorktree on git status and rejects malformed non
   await post(`${wtPath}/git`, { operation: 'status' }).expect(502);
 });
 
-it('strips extra fields on inspect, projects response, and confirms Java + capability sync on create', async () => {
+it('strips extra fields on inspect and projects the response', async () => {
   mockOwnedAndVisible(sourceWs);
   upstream.mockResolvedValueOnce(
     Response.json({
@@ -180,9 +228,10 @@ it('strips extra fields on inspect, projects response, and confirms Java + capab
   expect(JSON.parse(String(upstream.mock.calls[2]?.[1]?.body))).toEqual({
     operation: 'inspect',
   });
+});
 
+it.each([{}, { idempotencyKey: 'one' }])('forwards create %o', async (key) => {
   // Create on standalone gateway: confirms Java registration + syncs foregroundShellSupported.
-  upstream.mockReset();
   mockOwnedAndVisible(sourceWs);
   upstream
     // Gateway create response
@@ -208,6 +257,7 @@ it('strips extra fields on inspect, projects response, and confirms Java + capab
     operation: 'create',
     branchName: 'feat/wt',
     baseRef: 'main',
+    ...key,
     actorId: 'spoofed',
   }).expect(200);
 
@@ -224,6 +274,7 @@ it('strips extra fields on inspect, projects response, and confirms Java + capab
     operation: 'create',
     branchName: 'feat/wt',
     baseRef: 'main',
+    ...key,
   });
   expect(upstream.mock.calls[4]?.[0]).toBe(
     `${java.internalUrl}/internal/managed-workspaces/v1/storage:register-external`,
@@ -291,6 +342,95 @@ it.each([
       branchName: 'feat/wt',
     }).expect(503);
     expect(response.body.error.details).toEqual(details);
+  },
+);
+
+it('strips internal compensation fields from create success responses and workspace payloads', async () => {
+  mockOwnedAndVisible(sourceWs);
+  upstream
+    .mockResolvedValueOnce(
+      Response.json({
+        workspace: { ...worktreeWs, ...internalCompFields },
+        branch: 'feat/wt',
+        baseCommit: BASE_COMMIT,
+        sourceWorkspaceId: sourceWs.workspaceId,
+        ...internalCompFields,
+      }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(
+      Response.json({ workspaceId: worktreeWs.workspaceId, state: 'active' }),
+    )
+    .mockResolvedValueOnce(Response.json({}));
+
+  const created = await post(`${sourcePath}/worktree`, {
+    operation: 'create',
+    branchName: 'feat/wt',
+    baseRef: 'main',
+  }).expect(200);
+
+  expect(created.body).toEqual({
+    workspace: worktreeWs,
+    branch: 'feat/wt',
+    baseCommit: BASE_COMMIT,
+    sourceWorkspaceId: sourceWs.workspaceId,
+  });
+  expect(upstream).toHaveBeenCalledTimes(8);
+  const javaBodies = upstream.mock.calls
+    .slice(4)
+    .map(([, init]) => String(init?.body ?? ''))
+    .join('\n');
+  for (const token of internalCompLeakTokens) {
+    expect(created.text).not.toContain(token);
+    expect(javaBodies).not.toContain(token);
+  }
+});
+
+it.each([
+  { compensation: 'cleaned' },
+  { compensation: 'failed', compensationErrorCode: 'worktree_dirty' },
+  { compensation: 'retained' },
+])(
+  'strips internal compensation fields from $compensation create errors while preserving public recovery details',
+  async (outcome) => {
+    mockOwnedAndVisible();
+    const details = { ...outcome, canonicalRoot: worktreeWs.canonicalRoot };
+    upstream.mockResolvedValueOnce(
+      Response.json(
+        {
+          ...internalCompFields,
+          error: {
+            code: 'worktree_registration_failed',
+            message: 'registration failed',
+            ...internalCompFields,
+            details: {
+              ...details,
+              ...internalCompFields,
+              extra: 'drop',
+            },
+          },
+        },
+        { status: 503 },
+      ),
+    );
+
+    const response = await post(`${sourcePath}/worktree`, {
+      operation: 'create',
+      branchName: 'feat/wt',
+    }).expect(503);
+
+    expect(response.body).toEqual({
+      error: {
+        code: 'worktree_registration_failed',
+        message: 'registration failed',
+        details,
+      },
+    });
+    for (const token of internalCompLeakTokens) {
+      expect(response.text).not.toContain(token);
+    }
   },
 );
 

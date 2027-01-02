@@ -37,11 +37,26 @@ const c1 = { operation: z.literal('create'), branchName: t(256, true) };
 const c2 = { baseRef: t(256, true).optional(), existingBranch: oB };
 const c3 = { displayName: t128.optional(), parentPath: t(1024).optional() };
 const c4 = { isolationClass: iso, idempotencyKey: t(128).optional() };
+const reserved = z.never().optional();
 const rm1 = { operation: z.literal('remove'), force: oB, deleteBranch: oB };
 const Payload = z
   .discriminatedUnion('operation', [
     z.object({ operation: z.enum(['inspect', 'preflightRemove']) }),
-    z.object({ ...c1, ...c2, ...c3, ...c4 }),
+    z.object({
+      ...c1,
+      ...c2,
+      ...c3,
+      ...c4,
+      checkoutIdentity: reserved,
+      expectedMarker: reserved,
+      checkoutMarker: reserved,
+      scope: reserved,
+      worktreeInspect: reserved,
+      allowCheckoutReceipts: reserved,
+      operationId: reserved,
+      requestDigest: reserved,
+      compensationId: reserved,
+    }),
     z.object({
       ...rm1,
       forceDeleteBranch: oB,
