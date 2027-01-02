@@ -10,10 +10,7 @@ import { useI18n } from '../../i18n';
 import { useWebShellPortalRoot } from '../../portalRoot';
 import { Button } from '../ui/button';
 import styles from './EventInboxPanel.module.css';
-import {
-  hasOpenOverlayOverPanel,
-  isEditableOrModalFocus,
-} from './inbox-keyboard-guards';
+import { isInboxShortcutBlocked } from './inbox-keyboard-guards';
 
 export const INBOX_UNDO_TOAST_DURATION_MS = 5_000;
 
@@ -28,13 +25,6 @@ export interface InboxUndoToastProps {
   entry: InboxUndoToastEntry | null;
   enabled?: boolean;
   onDismiss: (id: number) => void;
-}
-
-function isUndoBlockedByTarget(
-  target: EventTarget | null,
-  portalRoot: HTMLElement | null,
-): boolean {
-  return isEditableOrModalFocus(target) || hasOpenOverlayOverPanel(portalRoot);
 }
 
 export function InboxUndoToast({
@@ -79,8 +69,7 @@ export function InboxUndoToast({
       const isLatinLetter = key.length === 1 && key >= 'a' && key <= 'z';
       const isZ = isLatinLetter ? key === 'z' : event.code === 'KeyZ';
       if (!isZ) return;
-      const target = event.composedPath()[0] ?? event.target;
-      if (isUndoBlockedByTarget(target, portalRoot)) return;
+      if (isInboxShortcutBlocked(event, portalRoot)) return;
       event.preventDefault();
       event.stopPropagation();
       runUndo();

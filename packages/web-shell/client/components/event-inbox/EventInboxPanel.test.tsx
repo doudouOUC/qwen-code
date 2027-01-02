@@ -1022,6 +1022,12 @@ describe('EventInboxPanel', () => {
       ).toBe('err-1');
     });
 
+    const tooltip = render(
+      <div data-slot="tooltip-content" data-state="instant-open" />,
+    );
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByTestId('event-inbox-side-pane')).toBeTruthy();
+
     // Alt+ArrowDown advances to err-2; Alt+ArrowUp goes back to err-1.
     fireEvent.keyDown(window, { key: 'ArrowDown', altKey: true });
     await waitFor(() => {
@@ -1036,6 +1042,7 @@ describe('EventInboxPanel', () => {
       ).toBe('err-1');
     });
 
+    tooltip.unmount();
     // Escape and Alt shortcuts inside search input must NOT hijack editing or close/advance the right pane.
     const search = screen.getByTestId('event-inbox-search');
     fireEvent.keyDown(search, { key: 'Escape' });

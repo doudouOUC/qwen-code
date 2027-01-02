@@ -727,15 +727,15 @@ describe('overlay-stack', () => {
       window.dispatchEvent(windowEvent);
       expect(windowEvent.key).toBe('Escape');
 
-      // 2. Another window capture listener calls stopPropagation(): microtask restores key.
+      // 2. Another window capture listener stops propagation before document capture.
       window.addEventListener('keydown', stopAtWindow, { capture: true });
       const stoppedWindowEvent = createEscapeEvent({ isComposing: true });
       input.dispatchEvent(stoppedWindowEvent);
       window.removeEventListener('keydown', stopAtWindow, { capture: true });
-      await Promise.resolve();
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
       expect(stoppedWindowEvent.key).toBe('Escape');
 
-      // 3. A document capture listener calls stopImmediatePropagation(): microtask restores key.
+      // 3. A document capture listener skips the normal restore listener.
       document.addEventListener('keydown', stopImmediateAtDocument, {
         capture: true,
       });
@@ -744,7 +744,7 @@ describe('overlay-stack', () => {
       document.removeEventListener('keydown', stopImmediateAtDocument, {
         capture: true,
       });
-      await Promise.resolve();
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
       expect(stoppedDocEvent.key).toBe('Escape');
 
       // 4. Reentrant keydown fired during document capture does not eat outer restore.

@@ -114,9 +114,9 @@ function maskImeEscapeForRadix(event: KeyboardEvent): void {
   targetDocument.addEventListener('keydown', onDocumentCapture, {
     capture: true,
   });
-  // Guarantee restoration and listener cleanup even if an earlier capture
-  // listener aborts propagation with stopPropagation / stopImmediatePropagation.
-  queueMicrotask(restore);
+  // If propagation stops before document capture, clean up on the next task.
+  // A microtask can run between native listeners and expose Escape to Radix.
+  window.setTimeout(restore, 0);
 }
 
 export function acquireImeEscapeMask(): () => void {

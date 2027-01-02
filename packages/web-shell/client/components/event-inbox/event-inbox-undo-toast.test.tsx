@@ -837,6 +837,18 @@ describe('InboxUndoToast keyboard guards', () => {
     }
   });
 
+  it('allows Z while a passive tooltip is open', () => {
+    const onUndo = vi.fn();
+    render(
+      <I18nProvider language="en">
+        <div data-slot="tooltip-content" data-state="delayed-open" />
+        <InboxUndoToast entry={toastEntry(1, onUndo)} onDismiss={vi.fn()} />
+      </I18nProvider>,
+    );
+    fireEvent.keyDown(document.body, { key: 'z', code: 'KeyZ' });
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
   it('blocks Z while a floating overlay is open and undoes once it closes', () => {
     const onUndo = vi.fn();
     const onDismiss = vi.fn();

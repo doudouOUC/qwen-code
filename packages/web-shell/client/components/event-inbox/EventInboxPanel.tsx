@@ -62,10 +62,7 @@ import {
   useSessionCatalogController,
   useWorkspaceLiveStateCoverage,
 } from '../../session-catalog/session-catalog-hooks';
-import {
-  hasOpenOverlayOverPanel,
-  isEditableOrModalFocus,
-} from './inbox-keyboard-guards';
+import { isInboxShortcutBlocked } from './inbox-keyboard-guards';
 import { formatRelativeTime } from '../../utils/formatRelativeTime';
 import { workspaceLabelForCwd } from '../../utils/workspace';
 import { InboxAuditAlerts, isLocalAuditTarget } from '../DaemonAuditAlerts';
@@ -1212,12 +1209,7 @@ export function EventInboxPanel({
   useEffect(() => {
     if (showingAgent || askOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.composedPath()[0] ?? event.target;
-      if (
-        event.isComposing ||
-        isEditableOrModalFocus(target) ||
-        hasOpenOverlayOverPanel(portalRoot)
-      ) {
+      if (event.isComposing || isInboxShortcutBlocked(event, portalRoot)) {
         return;
       }
       if (event.altKey && !event.ctrlKey && !event.metaKey) {
