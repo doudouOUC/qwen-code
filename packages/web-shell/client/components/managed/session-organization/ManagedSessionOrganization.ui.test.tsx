@@ -93,6 +93,18 @@ describe('Managed session organization UI', () => {
       isPinned: true,
       pinnedAt: '2027-01-01T00:00:00.000Z',
     });
+    const pinnedGrouped = makeSession('s-pin-grouped', {
+      title: 'Pinned Backend Task',
+      isPinned: true,
+      pinnedAt: '2027-01-02T00:00:00.000Z',
+      groupId: 'grp-1',
+    });
+    const pinnedColored = makeSession('s-pin-red', {
+      title: 'Pinned Red Task',
+      isPinned: true,
+      pinnedAt: '2027-01-03T00:00:00.000Z',
+      color: 'red',
+    });
     const colored = makeSession('s-red', {
       title: 'Urgent Red Task',
       color: 'red',
@@ -131,7 +143,7 @@ describe('Managed session organization UI', () => {
       <ManagedWorkspaceNavigation
         provider={provider}
         clientId="client-1"
-        sessions={[colored, grouped, plain]}
+        sessions={[pinnedGrouped, pinnedColored, colored, grouped, plain]}
         active
         search=""
         revision={0}
@@ -139,7 +151,7 @@ describe('Managed session organization UI', () => {
         onSessionOrganizationChange={onSessionOrganizationChange}
         sessionOrganization={{
           supported: true,
-          pinnedSessions: [pinnedOld],
+          pinnedSessions: [pinnedOld, pinnedGrouped, pinnedColored],
           groupsByWorkspace: new Map([['ws-1', [customGroup]]]),
           onCreateGroup: vi.fn(),
           onRenameGroup,
@@ -153,13 +165,22 @@ describe('Managed session organization UI', () => {
     const pinnedSection = container.querySelector(
       '[data-managed-pinned-sessions]',
     );
+    const workspaceSection = container.querySelector(
+      '[data-managed-workspace="ws-1"]',
+    );
     expect(pinnedSection?.textContent).toContain('Old Pinned Task');
-    expect(container.textContent).toContain('Red');
-    expect(container.textContent).toContain('Urgent Red Task');
-    expect(container.textContent).toContain('Backend');
-    expect(container.textContent).toContain('Backend Task');
-    expect(container.textContent).toContain('Ungrouped');
-    expect(container.textContent).toContain('Plain Task');
+    expect(pinnedSection?.textContent).toContain('Pinned Backend Task');
+    expect(pinnedSection?.textContent).toContain('Pinned Red Task');
+    // Pinned sessions must have a single owner and must NOT render a second
+    // time inside their workspace color/custom/ungrouped sections.
+    expect(workspaceSection?.textContent).not.toContain('Pinned Backend Task');
+    expect(workspaceSection?.textContent).not.toContain('Pinned Red Task');
+    expect(workspaceSection?.textContent).toContain('Red');
+    expect(workspaceSection?.textContent).toContain('Urgent Red Task');
+    expect(workspaceSection?.textContent).toContain('Backend');
+    expect(workspaceSection?.textContent).toContain('Backend Task');
+    expect(workspaceSection?.textContent).toContain('Ungrouped');
+    expect(workspaceSection?.textContent).toContain('Plain Task');
 
     const renameBtn = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Rename group"]',

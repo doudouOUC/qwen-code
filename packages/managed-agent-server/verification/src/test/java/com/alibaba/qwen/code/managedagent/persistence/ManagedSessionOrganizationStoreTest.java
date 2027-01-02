@@ -132,6 +132,16 @@ class ManagedSessionOrganizationStoreTest {
         SessionGroupRecord ws1Group = store.createGroup("tenant-a", "ws-1", "Release", "orange");
         SessionGroupRecord ws2Group = store.createGroup("tenant-a", "ws-2", "Other", "green");
 
+        // Empty session organization patch fails with 400 invalid_request instead of synthesizing epoch updatedAt.
+        assertThatThrownBy(() -> store.updateSessionOrganization("tenant-a", "s-1", "ws-1",
+                new SessionOrganizationPatch(false, null, false, null, false, null)))
+                .isInstanceOf(ManagedAgentException.class)
+                .satisfies(e -> {
+                    var ex = (ManagedAgentException) e;
+                    assertThat(ex.getStatus()).isEqualTo(400);
+                    assertThat(ex.getCode()).isEqualTo("invalid_request");
+                });
+
         // Pin and assign group.
         SessionOrganizationRecord pinned = store.updateSessionOrganization("tenant-a", "s-1", "ws-1",
                 new SessionOrganizationPatch(true, true, true, ws1Group.id(), true, "red"));

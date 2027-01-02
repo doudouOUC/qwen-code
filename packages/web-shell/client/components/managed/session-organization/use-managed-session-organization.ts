@@ -15,6 +15,7 @@ import type {
 } from '../managed-agent-provider';
 
 const PINNED_QUERY_LIMIT = 50;
+const MAX_PINNED_PAGES = 10;
 
 export const MANAGED_SESSION_GROUP_COLORS: readonly ManagedSessionGroupPresetColor[] =
   ['red', 'orange', 'yellow', 'green', 'blue', 'purple'];
@@ -152,31 +153,52 @@ export function useManagedSessionOrganization({
     setGroupsByWorkspace(new Map());
   }, [provider, clientId]);
 
-  // Dedicated server-side pinned query so pinned sessions older than page 1
-  // stay visible in the Pinned section without perturbing the default list.
+  // Dedicated server-side pinned query (following cursor continuation) so
+  // pinned sessions older than page 1 stay visible in the Pinned section
+  // without perturbing the default list.
   useEffect(() => {
     if (!supported) {
       setFetchedPinned([]);
       return;
     }
+    let cancelled = false;
     const abort = new AbortController();
-    void provider
-      .listSessions({
-        clientId,
-        ...(provider.lifecycle ? { archiveState } : {}),
-        view: 'organized',
-        group: 'pinned',
-        limit: PINNED_QUERY_LIMIT,
-        signal: abort.signal,
-      })
-      .then((page) => {
-        if (abort.signal.aborted) return;
-        setFetchedPinned(
-          page.sessions.filter((session) => session.isPinned === true),
-        );
-      })
-      .catch(() => {});
-    return () => abort.abort();
+    void (async () => {
+      try {
+        const collected: ManagedAgentSessionSummary[] = [];
+        const seen = new Set<string>();
+        let cursor: string | undefined;
+        for (let pageIndex = 0; pageIndex < MAX_PINNED_PAGES; pageIndex += 1) {
+          const page = await provider.listSessions({
+            clientId,
+            ...(provider.lifecycle ? { archiveState } : {}),
+            view: 'organized',
+            group: 'pinned',
+            limit: PINNED_QUERY_LIMIT,
+            ...(cursor ? { cursor } : {}),
+            signal: abort.signal,
+          });
+          if (cancelled || abort.signal.aborted) return;
+          for (const session of page.sessions) {
+            if (session.isPinned === true && !seen.has(session.sessionId)) {
+              seen.add(session.sessionId);
+              collected.push(session);
+            }
+          }
+          if (!page.nextCursor || page.nextCursor === cursor) break;
+          cursor = page.nextCursor;
+        }
+        if (!cancelled && !abort.signal.aborted) {
+          setFetchedPinned(collected);
+        }
+      } catch {
+        // Keep prior pinned catalog on transient read failures.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      abort.abort();
+    };
   }, [provider, clientId, archiveState, supported, revision]);
 
   // Load workspace custom groups for all discovered active workspaces.

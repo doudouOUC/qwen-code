@@ -61,7 +61,7 @@ Managed Agent 会话目前已支持重命名、归档、取消归档和删除，
 - **分组 `name`**：trim 后长度 1–64 字符，禁止控制字符、零宽字符与双向控制字符（`400 invalid_group_name`）。同工作区内按 trim 后忽略大小写唯一（`409 group_name_conflict`）。单工作区最多 200 个分组（`400 group_limit_reached`）。
 - **分组 `order` 与更新**：安全整数（`-9007199254740991` 至 `9007199254740991`，`400 invalid_group_order`）。新建时默认为 `MAX(sort_order) + 1`（空时为 `0`）。分组按 `(sort_order ASC, name ASC, group_id ASC)` 排序。空的分组更新 patch 返回 `400 invalid_request`。
 - **删除分组**：单事务内删除分组记录，并将引用该分组的 `ma_session_organization` 行更新为 `group_id = NULL, gmt_modified = now`，同时保留 `is_pinned`、`pinned_at` 和 `color`。删除存在分组返回 `{ "deleted": true }`，不存在返回 `{ "deleted": false }`。
-- **会话组织状态更新（三态 PATCH）**：通过 JSON 字段存在性区分「未传（保持不变）」与「显式 `null`（清空 `groupId` 或 `color`）」。重复设置 `isPinned: true` 保留原有 `pinnedAt`；`isPinned: false` 清空 `pinnedAt`。全部字段清空后保留记录并更新 `gmt_modified`，确保客户端能够压过延迟到达的后台轮询快照。空 patch 不写库直接返回当前状态。
+- **会话组织状态更新（三态 PATCH）**：通过 JSON 字段存在性区分「未传（保持不变）」与「显式 `null`（清空 `groupId` 或 `color`）」。重复设置 `isPinned: true` 保留原有 `pinnedAt`；`isPinned: false` 清空 `pinnedAt`。全部字段清空后保留记录并更新 `gmt_modified`，确保客户端能够压过延迟到达的后台轮询快照。空 patch 返回 `400 invalid_request`。
 - **活动时间不变性**：修改组织状态绝不写入 `ma_session.gmt_modified` 或 `ma_session.version`，保证会话活动时间与默认按时间排序的列表顺序不受影响。
 - **归档与删除**：归档/取消归档不修改 `ma_session_organization`。删除会话在 `AgentLifecycleOperations.completeOperation` 完成 `DELETE` 的同一事务内同步删除对应 `ma_session_organization` 行，并在 `ManagedSessionRetirementStore.deleteOwnerBatch` 中保留兜底清理。
 - **线缆时间戳格式**：组织时间戳（`pinnedAt`、`updatedAt`、`organizationUpdatedAt` 及分组 `createdAt`/`updatedAt`）序列化为 UTC ISO-8601 字符串，与 daemon 协议保持一致。
@@ -99,8 +99,8 @@ Managed Agent 会话目前已支持重命名、归档、取消归档和删除，
 - 通过更新后的 OpenAPI 契约重新生成 `packages/web-shell/client/components/managed/generated/managed-agent-api.ts`。
 - 扩展 `JavaManagedAgentClient`、`ManagedAgentProvider` 和 `createJavaManagedAgentProvider`，补充 `organization` 操作及列表过滤参数透传。
 - 更新 `managed-sidebar-bridge.ts` 的合并逻辑，使后台轮询和详情读取在 `session.updatedAt` 不变时仍能保留较新的组织状态字段。
-- 在 `ManagedSessionsPage` 中，当服务端支持 `sessionOrganization` 时独立查询 `view: 'organized', group: 'pinned'`，确保早于第一页的老置顶会话始终显示在置顶区，同时不破坏主列表上 `startManagedBackgroundPoll` 依赖的创建时间游标探测逻辑。
-- 在 `ManagedWorkspaceNavigation` 与 `ManagedSessionActions` 中依据能力声明展示置顶、颜色标签和分组操作，复用 `SessionGroupSection` 并保持按置顶时间排序（`pinnedAt ASC, sessionId ASC`），支持桌面端和移动端触屏交互。
+- 在 `ManagedSessionsPage` 中，当服务端支持 `sessionOrganization` 时独立查询 `view: 'organized', group: 'pinned'`（自动沿游标续页，最多 10 页 / 500 条置顶会话），确保早于第一页的老置顶会话始终显示在置顶区，同时不破坏主列表上 `startManagedBackgroundPoll` 依赖的创建时间游标探测逻辑。
+- 在 `ManagedWorkspaceNavigation` 与 `ManagedSessionActions` 中依据能力声明展示置顶、颜色标签和分组操作，在置顶区启用时确保已置顶会话仅归属顶部置顶区（从工作区颜色/自定义分组/未分组分区中排除，对齐本地 daemon 语义），复用 `SessionGroupSection` 并保持按置顶时间排序（`pinnedAt ASC, sessionId ASC`），支持桌面端和移动端触屏交互。
 
 ## 约束与风险
 

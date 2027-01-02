@@ -262,6 +262,10 @@ public class JdbcManagedSessionOrganizationStore implements ManagedSessionOrgani
     @Override
     public SessionOrganizationRecord updateSessionOrganization(String tenantId, String sessionId,
             String workspaceId, SessionOrganizationPatch patch) {
+        if (patch.isEmpty()) {
+            throw new ManagedAgentException(400, "invalid_request",
+                    "At least one of isPinned, groupId, or color must be provided.");
+        }
         String normalizedColor = patch.hasColor() ? normalizeSessionColor(patch.color()) : null;
         return inTransaction(() -> {
             // Lock any target group row BEFORE ma_session_organization to match
@@ -279,11 +283,6 @@ public class JdbcManagedSessionOrganizationStore implements ManagedSessionOrgani
                 }
             }
             SessionOrganizationRecord existing = lockSessionOrganization(tenantId, sessionId);
-            if (patch.isEmpty()) {
-                return existing != null
-                        ? existing
-                        : new SessionOrganizationRecord(sessionId, workspaceId, false, null, null, null, 0L);
-            }
             long now = dbNow();
             if (existing != null) {
                 return applyUpdate(tenantId, sessionId, workspaceId, existing, patch, normalizedColor, now);

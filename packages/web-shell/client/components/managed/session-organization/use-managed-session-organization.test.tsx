@@ -315,4 +315,57 @@ describe('useManagedSessionOrganization', () => {
     expect(onPatchSession).toHaveBeenCalledWith('s-arch', expect.any(Function));
     expect(current.pinnedSessions).toEqual([]);
   });
+
+  it('follows nextCursor continuation when loading more than one page of pinned sessions', async () => {
+    const page1Pinned = makeSession('s-pin-1', {
+      isPinned: true,
+      pinnedAt: '2027-01-01T00:00:00.000Z',
+    });
+    const page2Pinned = makeSession('s-pin-2', {
+      isPinned: true,
+      pinnedAt: '2027-01-02T00:00:00.000Z',
+    });
+    const listSessions = vi
+      .fn()
+      .mockResolvedValueOnce({
+        sessions: [page1Pinned],
+        nextCursor: 'cursor-page-2',
+      })
+      .mockResolvedValueOnce({
+        sessions: [page2Pinned],
+      });
+    const provider = {
+      storageKey: 'test',
+      lifecycle: {},
+      listSessions,
+      organization: {
+        listGroups: vi.fn().mockResolvedValue({ groups: [], colorOptions: [] }),
+      },
+    } as unknown as ManagedAgentProvider;
+
+    renderHarness({
+      provider,
+      serverSupported: true,
+      workspaces: [makeWorkspace('ws-1')],
+      sessions: [],
+      onPatchSession: vi.fn(),
+      onClearGroupFromSessions: vi.fn(),
+      onError: vi.fn(),
+    });
+    await flushReact();
+
+    expect(listSessions).toHaveBeenCalledTimes(2);
+    expect(listSessions).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        view: 'organized',
+        group: 'pinned',
+        cursor: 'cursor-page-2',
+      }),
+    );
+    expect(current.pinnedSessions.map((s) => s.sessionId)).toEqual([
+      's-pin-1',
+      's-pin-2',
+    ]);
+  });
 });

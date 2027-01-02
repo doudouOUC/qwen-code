@@ -553,6 +553,39 @@ export function ManagedWorkspaceNavigation({
     });
   }, [workspaces, personalWorkerCatalog.workspaces]);
   const query = search.trim().toLocaleLowerCase();
+  const filteredPinnedSessions = useMemo(() => {
+    if (!sessionOrganization?.supported) return [];
+    const base = sessionOrganization.pinnedSessions.filter((row) => {
+      const wsId = row.workspace?.workspaceId;
+      return !wsId || !removed.includes(wsId);
+    });
+    const byWorkspace = workspaceFilterId
+      ? base.filter((row) => row.workspace?.workspaceId === workspaceFilterId)
+      : base;
+    if (!query) return byWorkspace;
+    return byWorkspace.filter((row) => {
+      const wsId = row.workspace?.workspaceId;
+      const wsLabel =
+        (wsId && knownNames.get(wsId)) ||
+        workspaces.find((w) => w.workspaceId === wsId)?.displayName ||
+        '';
+      return `${row.title} ${row.sessionId} ${wsLabel} ${wsId ?? ''}`
+        .toLocaleLowerCase()
+        .includes(query);
+    });
+  }, [
+    sessionOrganization?.supported,
+    sessionOrganization?.pinnedSessions,
+    removed,
+    workspaceFilterId,
+    query,
+    knownNames,
+    workspaces,
+  ]);
+  const pinnedSectionIds = useMemo(
+    () => new Set(filteredPinnedSessions.map((row) => row.sessionId)),
+    [filteredPinnedSessions],
+  );
   const visibleGroups = useMemo(() => {
     const groups = new Map<string | undefined, WorkspaceNavigationGroup>(
       workspaces.map((workspace) => [
@@ -561,6 +594,9 @@ export function ManagedWorkspaceNavigation({
       ]),
     );
     for (const session of sessions) {
+      // Single owner for pinned sessions: rows rendered in the top Pinned
+      // section are excluded from workspace color/custom/ungrouped buckets.
+      if (pinnedSectionIds.has(session.sessionId)) continue;
       const id = session.workspace?.workspaceId;
       const group: WorkspaceNavigationGroup = groups.get(id) ?? {
         sessions: [],
@@ -601,6 +637,7 @@ export function ManagedWorkspaceNavigation({
     return [...named, ...unnamed];
   }, [
     managedOrder.order,
+    pinnedSectionIds,
     removed,
     sessions,
     workspaceFilterId,
@@ -667,31 +704,6 @@ export function ManagedWorkspaceNavigation({
   const hasWorkerContext =
     hasWorkerWorkspaceContext(personalWorkerCatalog, workspaces) ||
     sessions.some((s) => isPersonalWorkerWorkspaceId(s.workspace?.workspaceId));
-  const filteredPinnedSessions = useMemo(() => {
-    if (!sessionOrganization?.supported) return [];
-    const base = sessionOrganization.pinnedSessions;
-    const byWorkspace = workspaceFilterId
-      ? base.filter((row) => row.workspace?.workspaceId === workspaceFilterId)
-      : base;
-    if (!query) return byWorkspace;
-    return byWorkspace.filter((row) => {
-      const wsId = row.workspace?.workspaceId;
-      const wsLabel =
-        (wsId && knownNames.get(wsId)) ||
-        workspaces.find((w) => w.workspaceId === wsId)?.displayName ||
-        '';
-      return `${row.title} ${row.sessionId} ${wsLabel}`
-        .toLocaleLowerCase()
-        .includes(query);
-    });
-  }, [
-    sessionOrganization?.supported,
-    sessionOrganization?.pinnedSessions,
-    workspaceFilterId,
-    query,
-    knownNames,
-    workspaces,
-  ]);
   if (workspaceFilterId === '__none__') {
     return null;
   }
