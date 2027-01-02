@@ -472,6 +472,15 @@ function withoutMcpGrant(input: object): Record<string, unknown> {
   );
 }
 
+/** The Broker refused to adopt the Runtime, as after a Worker restart. */
+function isRuntimeConflict(cause: unknown): boolean {
+  return (
+    cause instanceof HostedWorkspaceBrokerRejection &&
+    cause.status === 409 &&
+    cause.code === 'runtime_broker_resource_conflict'
+  );
+}
+
 function isBusyWorkspaceAcquisition(cause: unknown): boolean {
   return (
     isRetryableWorkspaceAcquisition(cause) && cause.code === 'workspace_busy'
@@ -3365,7 +3374,9 @@ export class HostedWorkspaceToolTurn {
       endWait?.();
       if (
         (!this.acquired &&
-          (isRetryableWorkspaceAcquisition(cause) || waitAborted)) ||
+          (isRetryableWorkspaceAcquisition(cause) ||
+            waitAborted ||
+            (!recovering && isRuntimeConflict(cause)))) ||
         cause instanceof HostedFileHistoryRefusedError
       ) {
         this.uncertain = false;

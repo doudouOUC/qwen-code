@@ -1886,6 +1886,17 @@ export function registerHostedPromptRoute({
       )) === 'evicted'
     )
       return error(res, 404, 'hosted_session_not_found');
+    // The control plane retries an owed cleanup only while no Turn waits, so
+    // the waiting prompt retries it here.
+    if (session.cleanupBlocked && brokerOptions) {
+      try {
+        await retryHostedCleanup(session, brokerOptions);
+      } catch (cause) {
+        writeStderrLineSafe(
+          'qwen serve: Cleanup remains owed: ' + String(cause),
+        );
+      }
+    }
     // A Hook recovery fence is not terminal: reconcile the pending records
     // once — a non-cancelling poll, so no fenced occurrence re-dispatches —
     // and settle the turn the fence parked before the admission gate reads

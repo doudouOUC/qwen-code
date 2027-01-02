@@ -40,7 +40,10 @@ import type {
 } from '@qwen-code/qwen-code-core/managed-runtime/managed-hook-protocol.js';
 import { HostedChildAgentSession } from './hosted-child-agent-session.js';
 import * as modelRecovery from './hosted-model-recovery.js';
-import { HostedWorkspaceBroker } from './hosted-workspace-broker.js';
+import {
+  HostedWorkspaceBroker,
+  HostedWorkspaceBrokerRejection,
+} from './hosted-workspace-broker.js';
 import {
   HostedToolRecoveryRequiredError,
   HostedWorkspaceToolTurn,
@@ -158,7 +161,7 @@ describe('Hosted Harness recheck of a blocked Turn', () => {
       })
       .expect(200);
     let clientId = created.body.clientId as string;
-    const prompt = async (promptId: string) => {
+    const prompt = async (promptId: string, answer = 202) => {
       const input = [{ type: 'text', text: 'hello' }];
       await headers(supertest(server).post(`/session/${SESSION_ID}/prompt`))
         .set('X-Qwen-Client-Id', clientId)
@@ -167,7 +170,7 @@ describe('Hosted Harness recheck of a blocked Turn', () => {
           promptId,
           payloadDigest: `sha256:${createHash('sha256').update(JSON.stringify(input)).digest('hex')}`,
         })
-        .expect(202);
+        .expect(answer);
     };
     await prompt(PROMPT_ID);
     const status = async () =>
@@ -558,6 +561,66 @@ describe('Hosted Harness recheck of a blocked Turn', () => {
 
     expect(await recheck()).toBe(false);
     await vi.waitFor(() => expect(state.model).toHaveBeenCalledTimes(2));
+  });
+
+  describe('once the Broker did not give it a Runtime', () => {
+    async function cancelBlockedTurn() {
+      runsOneTool();
+      spyOnAcquire().mockRejectedValueOnce(
+        new HostedWorkspaceBrokerRejection(
+          503,
+          'runtime_external_provider_failed',
+        ),
+      );
+      const turn = await blockTurn({ toolProfile: FILE_PROFILE });
+      await turn
+        .load()
+        .send({
+          driveRuntimeRecovery: undefined,
+          passiveManagedRuntimeRecovery: true,
+          cancellationTakeover: true,
+        })
+        .expect(200);
+      expect(await outcome()).toBe('cancelled');
+      return turn;
+    }
+
+    it('takes the next message after a cancellation', async () => {
+      const { prompt, status } = await cancelBlockedTurn();
+
+      expect(await status()).toMatchObject({ recoveryBlocked: false });
+      await prompt(LATER_PROMPT_ID);
+      await vi.waitFor(
+        async () => expect(await outcome(LATER_PROMPT_ID)).toBe('completed'),
+        { timeout: settleTimeoutMs() },
+      );
+    });
+
+    it('stays blocked while the cancelled Turn owes its cleanup', async () => {
+      vi.mocked(HostedWorkspaceBroker.prototype.warm).mockImplementation(
+        async function (this: HostedWorkspaceBroker) {
+          this.runtime = RUNTIME;
+        },
+      );
+      const release = vi
+        .mocked(HostedWorkspaceBroker.prototype.release)
+        .mockRejectedValue(
+          new HostedWorkspaceBrokerRejection(
+            503,
+            'runtime_external_provider_failed',
+          ),
+        );
+      const { prompt, status } = await cancelBlockedTurn();
+
+      expect(await status()).toMatchObject({ recoveryBlocked: true });
+      await prompt(LATER_PROMPT_ID, 409);
+      release.mockResolvedValue();
+      await prompt(LATER_PROMPT_ID);
+      await vi.waitFor(
+        async () => expect(await outcome(LATER_PROMPT_ID)).toBe('completed'),
+        { timeout: settleTimeoutMs() },
+      );
+    });
   });
 
   describe('once a commit had no answer for too long', () => {

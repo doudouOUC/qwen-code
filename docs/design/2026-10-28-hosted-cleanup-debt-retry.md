@@ -48,7 +48,8 @@ recoverable debts behind it.
   unreadable descriptor is logged and left owed, never deleted.
 - A Session with an `ACCEPTED`, `RUNNING` or `CANCELLING` Turn is skipped. Its
   own driver still owns the debt, and a cleanup-only load there would compete
-  with the live Turn for the Session.
+  with the live Turn for the Session. If the debt blocks the Session, the
+  prompt of that Turn retries it before it is admitted (#23874).
 - The scan never rewrites a Turn, the public stream or a terminal. A completed
   Turn stays completed.
 - Cleanup-only loads cannot start a Turn, run a tool or reissue inference.

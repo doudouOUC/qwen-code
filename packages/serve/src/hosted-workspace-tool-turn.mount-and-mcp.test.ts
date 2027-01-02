@@ -212,6 +212,7 @@ it.each([
   new Error('lost recovery acquire response'),
   new HostedWorkspaceBrokerRejection(503, 'workspace_unavailable'),
   new HostedWorkspaceBrokerRejection(409, 'runtime_session_acquire_failed'),
+  new HostedWorkspaceBrokerRejection(409, 'runtime_broker_resource_conflict'),
 ])('keeps ambiguous recovery acquisition blocked: %s', async (cause) => {
   broker.acquire.mockRejectedValueOnce(cause);
   await expect(turn.resumeCommittedResults()).rejects.toBeInstanceOf(
@@ -223,27 +224,27 @@ it.each([
   expect(broker.release).not.toHaveBeenCalled();
 });
 
-it('allows another attempt after a definite workspace_unavailable acquire refusal', async () => {
-  const { start } = observeWait();
-  const refusal = new HostedWorkspaceBrokerRejection(
-    409,
-    'workspace_unavailable',
-  );
-  broker.acquire.mockRejectedValueOnce(refusal);
-  await expect(
-    turn.execute(calls, parts, 'model', new AbortController().signal),
-  ).rejects.toBe(refusal);
-  await expect(turn.finish()).resolves.toBeUndefined();
-  expect(broker.prepare).not.toHaveBeenCalled();
-  expect(broker.release).not.toHaveBeenCalled();
-  expect(await session.sink.project()).toEqual([]);
-  await turn.execute(calls, parts, 'model', new AbortController().signal);
-  await turn.consumeResults();
-  await turn.finish();
-  expect(broker.acquire).toHaveBeenCalledTimes(2);
-  expect(broker.release).toHaveBeenCalledOnce();
-  expect(start).not.toHaveBeenCalled();
-});
+it.each(['workspace_unavailable', 'runtime_broker_resource_conflict'])(
+  'allows another attempt after a definite %s acquire refusal',
+  async (code) => {
+    const { start } = observeWait();
+    const refusal = new HostedWorkspaceBrokerRejection(409, code);
+    broker.acquire.mockRejectedValueOnce(refusal);
+    await expect(
+      turn.execute(calls, parts, 'model', new AbortController().signal),
+    ).rejects.toBe(refusal);
+    await expect(turn.finish()).resolves.toBeUndefined();
+    expect(broker.prepare).not.toHaveBeenCalled();
+    expect(broker.release).not.toHaveBeenCalled();
+    expect(await session.sink.project()).toEqual([]);
+    await turn.execute(calls, parts, 'model', new AbortController().signal);
+    await turn.consumeResults();
+    await turn.finish();
+    expect(broker.acquire).toHaveBeenCalledTimes(2);
+    expect(broker.release).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+  },
+);
 
 it('queues a definite workspace_busy acquire refusal until the mount frees', async () => {
   const log = vi

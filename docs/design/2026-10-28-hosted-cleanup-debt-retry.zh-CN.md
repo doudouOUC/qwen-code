@@ -39,6 +39,7 @@ load。该 load 用原 Runtime 身份完成释放，并在同一 cleanup ID 下�
   欠付，绝不删除。
 - 存在 `ACCEPTED`、`RUNNING` 或 `CANCELLING` Turn 的 Session 会被跳过。它的
   driver 仍拥有这笔欠债，此时发 cleanup-only load 会与活跃 Turn 争夺 Session。
+  如果 Session 因这笔欠债而阻塞，该 Turn 的 prompt 会在准入前重试清理（#23874）。
 - 扫描不重写 Turn、公开事件流或终态。已完成的 Turn 保持已完成。
 - cleanup-only load 不能启动 Turn、执行工具或重新发起推理。
 - 释放仍使用 descriptor 的 binding 与 generation。证据不明时保留欠债与保留

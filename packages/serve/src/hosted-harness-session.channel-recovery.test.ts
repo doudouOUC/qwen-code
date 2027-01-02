@@ -1053,6 +1053,8 @@ describe('Hosted Harness no-tool session', () => {
       const automaticRetry = new Promise<void>((resolve) => {
         finishAutomaticRetry = resolve;
       });
+      // The settlement tries the release, and so does the refused prompt.
+      release.mockRejectedValueOnce(new Error('release unavailable'));
       release.mockRejectedValueOnce(new Error('release unavailable'));
       release.mockImplementationOnce(async () => {
         await automaticRetry;
@@ -1124,6 +1126,7 @@ describe('Hosted Harness no-tool session', () => {
           payloadDigest: `sha256:${createHash('sha256').update(JSON.stringify(nextPrompt)).digest('hex')}`,
         })
         .expect(409);
+      expect(release).toHaveBeenCalledTimes(2);
       expect((await readJournal()).events).toHaveLength(parked.events.length);
       expect(state.model).not.toHaveBeenCalled();
       const redriven = await (async () => {
@@ -1137,7 +1140,7 @@ describe('Hosted Harness no-tool session', () => {
         const cleanup = await import('./hosted-turn-cleanup.js');
         const debt = vi.spyOn(cleanup, 'hasHostedCleanupDebt');
         try {
-          await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(2), {
+          await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(3), {
             timeout: settleTimeoutMs(),
           });
           debt.mockClear();
@@ -1166,7 +1169,7 @@ describe('Hosted Harness no-tool session', () => {
       })();
       expect(redriven.status).toBe(200);
       expect(redriven.body.clientId).toBe(loaded.body.clientId);
-      expect(release).toHaveBeenCalledTimes(retryRefused ? 3 : 2);
+      expect(release).toHaveBeenCalledTimes(retryRefused ? 4 : 3);
       expect(release).toHaveBeenLastCalledWith({
         bindingId: 'binding',
         generation: '1',

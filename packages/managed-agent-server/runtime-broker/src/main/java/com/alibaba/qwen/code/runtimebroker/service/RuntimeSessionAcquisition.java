@@ -2,6 +2,7 @@ package com.alibaba.qwen.code.runtimebroker.service;
 
 import com.alibaba.qwen.code.runtimebroker.RuntimeBindingRecord;
 import com.alibaba.qwen.code.runtimebroker.RuntimeBindingRepository;
+import com.alibaba.qwen.code.runtimebroker.RuntimeBrokerException;
 import com.alibaba.qwen.code.runtimebroker.RuntimeMountOperation.Mode;
 import com.alibaba.qwen.code.runtimebroker.RuntimeProvisionRequest;
 import com.alibaba.qwen.code.runtimebroker.RuntimeSession;
@@ -73,7 +74,13 @@ final class RuntimeSessionAcquisition {
                         "Runtime Session acquisition failed")
                         .handle((ignored, error) -> {
                             if (error != null) {
-                                throw new CompletionException(unwrap(error));
+                                Throwable cause = unwrap(error);
+                                if (cause instanceof RuntimeBrokerException refusal
+                                        && "runtime_broker_resource_conflict".equals(refusal.getCode())) {
+                                    // The Worker is lost, so the next request must check it again.
+                                    bindingRegistry.forgetConfirmation(binding.record().getBindingId());
+                                }
+                                throw new CompletionException(cause);
                             }
                             RuntimeSessionRecord ready = sessionRepository.compareAndSet(expected,
                                     expected.withState(RuntimeSessionRecord.State.READY, clock.instant()));

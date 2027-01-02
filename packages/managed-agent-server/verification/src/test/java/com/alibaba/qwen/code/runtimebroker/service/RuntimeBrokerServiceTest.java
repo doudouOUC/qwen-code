@@ -7294,6 +7294,27 @@ class RuntimeBrokerServiceTest {
     }
 
     @Test
+    void confirmFreshnessEndsWhenAnAcquireFindsTheWorkerLost() {
+        try (Fixture fixture = new Fixture(WORKSPACE_SCOPE)) {
+            fixture.service.configureConfirmFreshness(Duration.ofSeconds(30));
+            join(fixture.service.warm("harness"));
+            join(fixture.service.warm("harness"));
+
+            fixture.transport.acquireResult = CompletableFuture.failedFuture(
+                    new RuntimeBrokerException(409, "workspace_busy", "Another Session holds it", true));
+            assertEquals("workspace_busy",
+                    failure(fixture.service.acquire("harness", "busy", "bootstrap")).getCode());
+            assertTrue(fixture.service.isWarm("harness"));
+
+            fixture.transport.acquireResult = CompletableFuture.failedFuture(
+                    new RuntimeBrokerException(409, "runtime_broker_resource_conflict", "Worker restarted", false));
+            assertEquals("runtime_broker_resource_conflict",
+                    failure(fixture.service.acquire("harness", "lost", "bootstrap")).getCode());
+            assertFalse(fixture.service.isWarm("harness"));
+        }
+    }
+
+    @Test
     void confirmFreshnessMarksDurableBindingsWarmAfterAttestationAndRespectsDrain() {
         MutableClock clock = new MutableClock(START);
         AtomicInteger confirms = new AtomicInteger();

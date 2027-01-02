@@ -1556,7 +1556,17 @@ export function registerHostedSessionOpenRoutes({
             // with the re-answer, or /prompt refuses this Session for
             // the rest of the incarnation.
             resident.recoveredTurn = undefined;
-            if (resident.hooks) liftRecoveryBlock(resident);
+            liftRecoveryBlock(resident);
+            if (brokerOptions && hasHostedCleanupDebt(resident.managed)) {
+              // A cleanup that is still owed blocks the Session again.
+              try {
+                await retryHostedCleanup(resident, brokerOptions);
+              } catch (cause) {
+                writeStderrLineSafe(
+                  'qwen serve: Cleanup remains owed: ' + String(cause),
+                );
+              }
+            }
             // The journal owes nothing more: the re-answer carries the
             // refreshed watermark the already-running stream settles from.
             refusedAdoptions.delete(sessionId);
